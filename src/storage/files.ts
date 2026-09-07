@@ -71,6 +71,18 @@ export async function readSongFile(songId: string): Promise<StoredFile | null> {
   }
 }
 
+/**
+ * Кладе на пристрій файл, отриманий зі спільної бази, — щоб наступного разу
+ * пісня відкрилась одразу й без мережі.
+ */
+export async function cacheSongFile(file: StoredFile): Promise<void> {
+  try {
+    await tx('readwrite', (store) => store.put({ ...file, savedAt: Date.now() }))
+  } catch {
+    /* сховище переповнене — файл просто перечитається з бази */
+  }
+}
+
 export async function deleteSongFile(songId: string): Promise<void> {
   try {
     await tx('readwrite', (store) => store.delete(songId))

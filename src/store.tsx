@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { pushLocalFilesToCloud } from './storage/syncFiles'
 import type { ReactNode } from 'react'
 import type { AppData, Member, MemberPrefs, Setlist, Song, SongPersonal, ViewMode } from './types'
 import { INSTRUMENTS } from './types'
@@ -75,6 +76,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       skipSave.current = true
       setData(d)
       setReady(true)
+      // Оригінали, що лежать лише тут, доправляємо в спільну базу — щоб
+      // знімки й документи бачили всі, а не тільки той, хто їх додав
+      const withFiles = d.songs.filter((s) => s.attachment).map((s) => s.id)
+      if (withFiles.length) void pushLocalFilesToCloud(withFiles)
     })
     const unsub = storage.subscribe((d) => {
       skipSave.current = true

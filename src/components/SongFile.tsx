@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { readSongFile, isViewableInBrowser, formatSize } from '../storage/files'
+import { readSongFile, cacheSongFile, isViewableInBrowser, formatSize } from '../storage/files'
 import type { StoredFile } from '../storage/files'
+import { downloadSongFile, uploadSongFile, cloudFileExists, MAX_CLOUD_FILE } from '../storage/cloudFiles'
 import { Button } from './ui'
 
 /**
@@ -10,7 +11,7 @@ import { Button } from './ui'
 export default function SongFile({ songId, fileName }: { songId: string; fileName?: string }) {
   const [file, setFile] = useState<StoredFile | null>(null)
   const [url, setUrl] = useState<string | null>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading')
+  const [state, setState] = useState<'loading' | 'fetching' | 'ready' | 'missing'>('loading')
   /** Знімок спершу вписуємо в екран; дотик показує його в повний розмір */
   const [zoomed, setZoomed] = useState(false)
 
@@ -18,17 +19,39 @@ export default function SongFile({ songId, fileName }: { songId: string; fileNam
     let objectUrl: string | null = null
     let alive = true
 
-    readSongFile(songId).then((found) => {
+    const show = (found: StoredFile) => {
       if (!alive) return
-      if (!found) {
-        setState('missing')
-        return
-      }
       objectUrl = URL.createObjectURL(found.blob)
       setFile(found)
       setUrl(objectUrl)
       setState('ready')
-    })
+    }
+
+    void (async () => {
+      const local = await readSongFile(songId)
+      if (!alive) return
+
+      if (local) {
+        show(local)
+        // Файл є тут, але міг ще не потрапити в спільну базу — тоді решта
+        // групи бачила б «недоступний». Доправляємо мовчки, у фоні.
+        if (local.size <= MAX_CLOUD_FILE && !(await cloudFileExists(songId))) {
+          void uploadSongFile(songId, local).catch(() => { /* спробуємо іншим разом */ })
+        }
+        return
+      }
+
+      // На цьому пристрої файлу немає — беремо зі спільної бази
+      setState('fetching')
+      const fromCloud = await downloadSongFile(songId)
+      if (!alive) return
+      if (!fromCloud) {
+        setState('missing')
+        return
+      }
+      void cacheSongFile(fromCloud)
+      show(fromCloud)
+    })()
 
     return () => {
       alive = false
@@ -55,19 +78,26 @@ export default function SongFile({ songId, fileName }: { songId: string; fileNam
     a.remove()
   }
 
-  if (state === 'loading') {
-    return <div className="px-4 py-8 text-center text-sm text-[var(--text-faint)]">Відкриваю файл…</div>
+  if (state === 'loading' || state === 'fetching') {
+    return (
+      <div className="px-4 py-8 text-center text-sm text-[var(--text-faint)]">
+        {state === 'fetching' ? 'Завантажую файл зі спільної бази…' : 'Відкриваю файл…'}
+      </div>
+    )
   }
 
   if (state === 'missing' || !file || !url) {
     return (
       <div className="px-6 py-10 text-center">
         <div className="text-4xl mb-3 opacity-60">📄</div>
-        <div className="font-semibold mb-1">Файл недоступний на цьому пристрої</div>
+        <div className="font-semibold mb-1">
+          {fileName ? 'Файл ще не потрапив у спільну базу' : 'Пісню додали без файлу'}
+        </div>
         <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-xs mx-auto">
           {fileName
-            ? `Пісню імпортували з «${fileName}», але сам файл зберігся лише там, де це робили.`
-            : 'Пісню додали текстом, без файлу.'}
+            ? `«${fileName}» лежить на тому пристрої, де пісню додавали. Досить відкрити` +
+              ' там цю пісню — файл поїде в базу сам, і його побачать усі.'
+            : 'Текст пісні на місці, оригіналу файлу для неї немає.'}
         </p>
       </div>
     )

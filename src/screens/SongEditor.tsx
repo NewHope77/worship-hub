@@ -7,6 +7,7 @@ import { tidyRaw } from '../chordpro/tidy'
 import { keyOptions, isMinorKey } from '../chordpro/transpose'
 import { readSongFile } from '../import/files'
 import { saveSongFile, deleteSongFile } from '../storage/files'
+import { uploadSongFile, deleteCloudFile, MAX_CLOUD_FILE } from '../storage/cloudFiles'
 import { importFromLink } from '../import/holychords'
 import { SortableList, SortableRow, DragHandle } from '../components/Sortable'
 import { TopBar, BackButton, Button, Field, inputClass } from '../components/ui'
@@ -35,6 +36,8 @@ export default function SongEditor({ song, onDone }: Props) {
   const [importing, setImporting] = useState(false)
   const [progress, setProgress] = useState<{ stage: string; percent: number } | null>(null)
   const [ocrWarning, setOcrWarning] = useState(false)
+  /** Файл завеликий для спільної бази — лишиться тільки на цьому пристрої */
+  const [bigFile, setBigFile] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   // Файл тримаємо до збереження: пісня ще може не мати остаточного id
   const [pendingFile, setPendingFile] = useState<File | null>(null)
@@ -100,6 +103,7 @@ export default function SongEditor({ song, onDone }: Props) {
       }))
       // Розпізнавання зі знімка завжди варте вичитки
       setOcrWarning(imported.kind === 'image')
+      setBigFile(file.size > MAX_CLOUD_FILE)
     } catch (e) {
       setImportError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -132,7 +136,17 @@ export default function SongEditor({ song, onDone }: Props) {
 
   const save = () => {
     const tags = tagInput.split(',').map((t) => t.trim()).filter(Boolean)
-    if (pendingFile) void saveSongFile(draft.id, pendingFile)
+    if (pendingFile) {
+      void saveSongFile(draft.id, pendingFile)
+      // Одразу віддаємо оригінал у спільну базу — інакше решта групи
+      // побачила б пісню без файлу
+      void uploadSongFile(draft.id, {
+        name: pendingFile.name,
+        type: pendingFile.type,
+        size: pendingFile.size,
+        blob: pendingFile,
+      }).catch(() => { /* доправимо, коли пісню відкриють */ })
+    }
     upsertSong({
       ...draft,
       title: draft.title.trim() || 'Без назви',
@@ -147,6 +161,7 @@ export default function SongEditor({ song, onDone }: Props) {
     if (!song) return onDone()
     if (!confirm(`Видалити «${song.title}» назавжди?`)) return
     void deleteSongFile(song.id)
+    void deleteCloudFile(song.id)
     deleteSong(song.id)
     onDone()
   }
@@ -334,6 +349,21 @@ export default function SongEditor({ song, onDone }: Props) {
             </Field>
           </div>
         </div>
+
+        {bigFile && (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] px-4 py-3">
+            <div className="font-semibold text-[var(--accent)] mb-1">Файл завеликий для спільної бази</div>
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+              Текст пісні побачать усі, а сам файл лишиться тільки на цьому пристрої.
+              Якщо оригінал потрібен усій групі — додай його меншим: знімок замість
+              сканованого PDF або сторінку окремо.
+            </p>
+            <button onClick={() => setBigFile(false)}
+              className="text-xs text-[var(--text-faint)] hover:text-[var(--text)] mt-2">
+              зрозуміло, прибрати
+            </button>
+          </div>
+        )}
 
         {ocrWarning && (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] px-4 py-3">
