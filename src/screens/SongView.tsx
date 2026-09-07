@@ -11,6 +11,7 @@ import { moveChord, replaceChord, removeChord, insertChord } from '../chordpro/e
 import RawSong from '../components/RawSong'
 import SongFile from '../components/SongFile'
 import { transposeRaw, sectionsToRaw } from '../chordpro/rawText'
+import { tidyRaw } from '../chordpro/tidy'
 import { TopBar, BackButton, Button, inputClass } from '../components/ui'
 
 const VIEW_HINT: Record<ViewMode, string> = {
@@ -113,8 +114,11 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
 
 
   // Текст «як у файлі». Для пісень, доданих раніше, збираємо його з секцій.
+  // Прибирання робимо на показі, а не в базі: у файлі трапляються службові
+  // рядки й акорди, що звисають далеко за кінець рядка — саме через них
+  // здається, ніби акорди живуть окремо від слів
   const rawSource = useMemo(
-    () => (song.raw?.trim() ? song.raw : sectionsToRaw(song.sections)),
+    () => tidyRaw(song.raw?.trim() ? song.raw : sectionsToRaw(song.sections)),
     [song.raw, song.sections],
   )
 
@@ -456,7 +460,10 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
         {showFile ? (
           <SongFile songId={song.id} fileName={song.attachment?.name} />
         ) : showOriginal ? (
-          <div className="px-3 pt-3 pb-40 overflow-x-auto">
+          <div
+            className="px-3 pt-3 overflow-x-auto"
+            style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}
+          >
             {/*
               Моноширинний шрифт — єдиний спосіб зберегти відступи джерела:
               усі символи однакової ширини, тож акорд лишається над своїм
@@ -470,7 +477,12 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
             />
           </div>
         ) : (
-          <div className={`px-3 pt-3 pb-28${prefs.chordsAccent ? ' chords-accent' : ''}`}>
+          // Відступ знизу задаємо стилем, а не класом: у шаблонному рядку
+          // складальник його не бачить, і останні рядки ховались би під кнопками
+          <div
+            className={`px-3 pt-3${prefs.chordsAccent ? ' chords-accent' : ''}`}
+            style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}
+          >
             <SongBody
               sections={song.sections}
               arrangement={song.arrangement}

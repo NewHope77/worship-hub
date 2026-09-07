@@ -3,6 +3,7 @@ import type { Section, SectionKind, Song } from '../types'
 import { SECTION_KINDS } from '../types'
 import { useStore } from '../store'
 import { newId, splitIntoSections, guessKind } from '../chordpro/parse'
+import { tidyRaw } from '../chordpro/tidy'
 import { keyOptions, isMinorKey } from '../chordpro/transpose'
 import { readSongFile } from '../import/files'
 import { saveSongFile, deleteSongFile } from '../storage/files'
@@ -76,8 +77,9 @@ export default function SongEditor({ song, onDone }: Props) {
       sections,
       arrangement: sections.map((s) => s.id),
       title: d.title.trim() || (fallbackTitle ?? '').trim(),
-      // Зберігаємо джерело як є — для показу «точно як в оригіналі»
-      raw: rawText ?? d.raw,
+      // Джерело зберігаємо прибраним: показ «як в оригіналі» має лишатись
+      // схожим на файл, але без службових рядків і розкиданих акордів
+      raw: rawText ? tidyRaw(rawText) : d.raw,
     }))
     setPasteOpen(false)
     setPasteText('')
