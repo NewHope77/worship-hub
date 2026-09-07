@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { InstrumentId, Member } from '../types'
 import { INSTRUMENTS, playsInstrument, needsChords } from '../types'
 import { LANGS } from '../i18n'
+import { BUILD_TIME } from '../pwa'
 import { useStore } from '../store'
 import { newId } from '../chordpro/parse'
 import { isCloudConnected } from '../storage'
@@ -216,6 +217,8 @@ export default function Profile() {
           {isCloudConnected()
             ? 'Пісні та сети спільні для всієї групи. Тональність, каподастр і свої нотатки лишаються особистими.'
             : 'Пісні зберігаються на цьому пристрої. Підключи спільну базу, щоб їх бачила вся група.'}
+          {/* За цим рядком видно, чи доїхала на телефон свіжа версія */}
+          <div className="mt-2 opacity-70">Версія від {BUILD_TIME}</div>
         </div>
       </div>
     </div>

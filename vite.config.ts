@@ -4,12 +4,22 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  // Час збірки видно в налаштуваннях — так одразу зрозуміло,
+  // чи доїхала нова версія на телефон
+  define: {
+    __BUILD_TIME__: JSON.stringify(
+      new Date().toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
+    ),
+  },
   base: process.env.GH_PAGES === '1' ? '/worship-hub/' : '/',
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Реєструємо service worker самі (src/pwa.ts) — там же й активна
+      // перевірка нових версій, тож автоматичний скрипт тут зайвий
+      injectRegister: null,
       includeAssets: ['favicon.svg'],
       manifest: {
         name: 'Worship Hub',
