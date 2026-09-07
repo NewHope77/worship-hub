@@ -42,6 +42,8 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
   const [picking, setPicking] = useState<ChordSpot | null>(null)
   // Повний екран: лишається тільки пісня
   const [immersive, setImmersive] = useState(false)
+  /** Кнопки внизу ховаються під час читання й повертаються при русі вгору */
+  const [barHidden, setBarHidden] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Що показувати — залежить від інструмента: барабанщику акорди не потрібні,
@@ -93,6 +95,22 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
   const hasFile = !!song.attachment
   const showFile = layout === 'file' && hasFile
   const showOriginal = layout === 'original' || showFile
+
+  // Прокрутка вниз — читання, кнопки не потрібні; вгору — знову потрібні
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    let last = el.scrollTop
+    const onScroll = () => {
+      const now = el.scrollTop
+      if (Math.abs(now - last) < 12) return
+      setBarHidden(now > last && now > 40)
+      last = now
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [showFile, showOriginal])
+
 
   // Текст «як у файлі». Для пісень, доданих раніше, збираємо його з секцій.
   const rawSource = useMemo(
@@ -151,7 +169,7 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
      * розтягується більше за вікно, прокрутка зникає, і кінець пісні
      * лишається під нижньою панеллю — дістати його неможливо.
      */
-    <div className="h-[100dvh] flex flex-col overflow-hidden">
+    <div className="h-[100dvh] flex flex-col overflow-hidden relative">
       {!immersive && (
       <TopBar
         left={<BackButton onClick={onBack} />}
@@ -438,7 +456,7 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
         {showFile ? (
           <SongFile songId={song.id} fileName={song.attachment?.name} />
         ) : showOriginal ? (
-          <div className="glass-reading mx-3 mt-3 rounded-3xl px-4 pt-4 pb-40 overflow-x-auto">
+          <div className="px-3 pt-3 pb-40 overflow-x-auto">
             {/*
               Моноширинний шрифт — єдиний спосіб зберегти відступи джерела:
               усі символи однакової ширини, тож акорд лишається над своїм
@@ -452,7 +470,7 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
             />
           </div>
         ) : (
-          <div className={`glass-reading mx-3 mt-3 rounded-3xl px-4 pt-4 pb-28${prefs.chordsAccent ? ' chords-accent' : ''}`}>
+          <div className={`px-3 pt-3 pb-28${prefs.chordsAccent ? ' chords-accent' : ''}`}>
             <SongBody
               sections={song.sections}
               arrangement={song.arrangement}
@@ -484,9 +502,10 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
         </button>
       )}
 
-      <div className={`no-print sticky bottom-0 px-3 pb-safe${immersive ? ' hidden' : ''}`}>
+      <div className={`no-print absolute inset-x-0 bottom-0 px-3 pb-safe transition-transform duration-200 ${
+        immersive ? 'hidden' : barHidden ? 'translate-y-[130%]' : 'translate-y-0'}`}>
         {/* Швидкі дії — те, що міняють просто під час гри */}
-        <div className="glass-bar flex items-center justify-around gap-1 rounded-3xl p-2 mb-3">
+        <div className="glass-bar flex items-center justify-around gap-1 rounded-3xl p-1.5 mb-2">
           <QuickButton
             label={t('view.columns')}
             active={prefs.columns === 2}
@@ -584,13 +603,13 @@ function QuickButton({ label, active, disabled, onClick, children }: {
       disabled={disabled}
       aria-label={label}
       aria-pressed={active}
-      className={`w-14 h-14 rounded-full grid place-items-center transition active:scale-90
+      className={`w-12 h-12 rounded-full grid place-items-center transition active:scale-90
         disabled:opacity-30 ${
         active
           ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950'
           : 'glass text-[var(--text)]'}`}
     >
-      <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {children}
       </svg>
