@@ -95,7 +95,18 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
     return () => { void lock?.release().catch(() => {}) }
   }, [])
 
-  const layout = prefs.layout
+  /*
+   * Свій файл змінює те, з чого пісня відкривається: у кого він є, той
+   * бачить одразу його, а не спільний текст. Перемкнутись на спільне
+   * можна, і вибір запам'ятовується для цієї пісні окремо.
+   */
+  const layout = personal.personalFile ? (personal.layout ?? 'file') : prefs.layout
+
+  /** Свій файл робить показ особистою справою — не чіпаємо спільні звички */
+  const chooseLayout = (next: 'parsed' | 'original' | 'file') => {
+    if (personal.personalFile) setPersonal(song.id, { layout: next })
+    else setPrefs({ layout: next })
+  }
   /*
    * Свій варіант файлу. Басист читає чарти з тактами й ступенями, а не
    * текст з акордами: він вантажить власний файл, і бачить його лише він.
@@ -168,8 +179,8 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
       const info = await saveSongFile(myFileKey, file)
       void uploadSongFile(myFileKey, { ...info, blob: file })
         .catch(() => { /* доправимо, коли відкриє пісню */ })
-      setPersonal(song.id, { personalFile: info })
-      setPrefs({ layout: 'file' })
+      // Режим перемикати не треба: пісня зі своїм файлом сама ним і відкриється
+      setPersonal(song.id, { personalFile: info, layout: null })
       setMyFileNote('')
     } catch {
       setMyFileNote('Не вдалося зберегти файл')
@@ -181,8 +192,7 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
       void deleteSongFile(myFileKey)
       void deleteCloudFile(myFileKey)
     }
-    setPersonal(song.id, { personalFile: undefined })
-    if (!song.attachment) setPrefs({ layout: 'parsed' })
+    setPersonal(song.id, { personalFile: undefined, layout: null })
     setMyFileNote('')
   }
 
@@ -312,16 +322,16 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
             <div className="text-xs font-medium text-[var(--text-muted)] mb-2">{t('view.layout')}</div>
             <div className="flex gap-2">
               <Button variant="chip" active={!showOriginal} className="flex-1"
-                onClick={() => setPrefs({ layout: 'parsed' })}>
+                onClick={() => chooseLayout('parsed')}>
                 {t('view.parsed')}
               </Button>
               <Button variant="chip" active={layout === 'original'} className="flex-1"
-                onClick={() => setPrefs({ layout: 'original' })}>
+                onClick={() => chooseLayout('original')}>
                 {t('view.original')}
               </Button>
               {hasFile && (
                 <Button variant="chip" active={showFile} className="flex-1"
-                  onClick={() => setPrefs({ layout: 'file' })}>
+                  onClick={() => chooseLayout('file')}>
                   {t('view.file')}
                 </Button>
               )}
@@ -375,8 +385,10 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
               </Button>
             )}
             <div className="text-[11px] text-[var(--text-faint)] mt-1.5">
-              {myFileNote || 'Свій формат цієї пісні — чарт, ноти, що завгодно. Бачиш його' +
-                ' тільки ти, решта групи читає спільний текст.'}
+              {myFileNote || (myFile
+                ? 'Ця пісня відкривається твоїм файлом. Решта групи читає спільний текст.'
+                : 'Свій формат цієї пісні — чарт, ноти, що завгодно. Бачиш його' +
+                  ' тільки ти, решта групи читає спільний текст.')}
             </div>
           </div>
 

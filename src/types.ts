@@ -110,6 +110,11 @@ export interface SongPersonal {
    * решті групи його файл ні до чого, тому він лежить в особистому.
    */
   personalFile?: { name: string; type: string; size: number }
+  /**
+   * Що відкривати саме в цій пісні. Порожньо — застосунок вирішує сам:
+   * є свій файл, значить його, інакше спільний текст.
+   */
+  layout?: Layout | null
 }
 
 export interface SetlistItem {
