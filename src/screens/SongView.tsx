@@ -141,15 +141,51 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
     return () => el.removeEventListener('scroll', onScroll)
   }, [showFile, showOriginal, scrollKey])
 
-  // Повертаємось на те саме місце — коли вміст уже намальований і має висоту
+  /*
+   * Повертаємось на те саме місце після оновлення сторінки.
+   *
+   * Одного разу поставити прокрутку мало: текст пісні набуває висоти
+   * кількома заходами — поки стануть шрифти й розкладка акордів, — і
+   * кожен перерахунок скидає її назад. Тому стежимо саме за висотою
+   * вмісту й повертаємо місце щоразу, коли вона змінюється, доки не
+   * дістанемось потрібного рядка або доки людина не візьметься гортати.
+   */
   useEffect(() => {
     const el = scrollRef.current
     const saved = recallScroll(scrollKey)
     if (!el || !saved) return
-    const restore = requestAnimationFrame(() => {
-      el.scrollTop = Math.min(saved, el.scrollHeight - el.clientHeight)
-    })
-    return () => cancelAnimationFrame(restore)
+
+    let done = false
+    const apply = () => {
+      if (done) return
+      const room = el.scrollHeight - el.clientHeight
+      if (room <= 0) return
+      const target = Math.min(saved, room)
+      if (Math.abs(el.scrollTop - target) > 2) el.scrollTop = target
+      if (room >= saved) done = true
+    }
+
+    const stop = () => { done = true }
+    el.addEventListener('touchstart', stop, { once: true, passive: true })
+    el.addEventListener('wheel', stop, { once: true, passive: true })
+    el.addEventListener('pointerdown', stop, { once: true, passive: true })
+
+    const observer = new ResizeObserver(apply)
+    observer.observe(el)
+    if (el.firstElementChild) observer.observe(el.firstElementChild)
+    apply()
+
+    // Довше втручатися не можна — це вже заважало б читати
+    const release = setTimeout(() => { done = true; observer.disconnect() }, 2500)
+
+    return () => {
+      done = true
+      observer.disconnect()
+      clearTimeout(release)
+      el.removeEventListener('touchstart', stop)
+      el.removeEventListener('wheel', stop)
+      el.removeEventListener('pointerdown', stop)
+    }
   }, [scrollKey])
 
 
