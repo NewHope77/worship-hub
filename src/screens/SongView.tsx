@@ -337,7 +337,12 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
       )}
 
       {panel === 'settings' && !immersive && (
-        <div className="no-print glass-bar rounded-3xl mx-3 mt-3 px-4 py-4 space-y-4 relative z-20">
+        /*
+          Панель довша за екран, а сам екран нічого не гортає — тож нижні
+          налаштування були недосяжні. Гортається тепер сама панель.
+        */
+        <div className="no-print glass-bar rounded-3xl mx-3 mt-3 px-4 py-4 space-y-4 relative z-20
+                        max-h-[calc(100dvh-8rem)] overflow-y-auto">
           <div>
             <div className="text-xs font-medium text-[var(--text-muted)] mb-2">{t('view.show')}</div>
             <div className="flex gap-2">
@@ -579,7 +584,8 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
       )}
 
       {panel === 'note' && !immersive && (
-        <div className="no-print glass-bar rounded-3xl mx-3 mt-3 px-4 py-4 space-y-3 relative z-20">
+        <div className="no-print glass-bar rounded-3xl mx-3 mt-3 px-4 py-4 space-y-3 relative z-20
+                        max-h-[calc(100dvh-8rem)] overflow-y-auto">
           {song.notes.trim() && (
             <div>
               <div className="text-xs font-medium text-[var(--text-muted)] mb-1">Спільна нотатка (бачать усі)</div>
