@@ -7,7 +7,7 @@ import { tidyRaw } from '../chordpro/tidy'
 import { keyOptions, isMinorKey } from '../chordpro/transpose'
 import { readSongFile } from '../import/files'
 import { saveSongFile, deleteSongFile } from '../storage/files'
-import { uploadSongFile, deleteCloudFile, MAX_CLOUD_FILE } from '../storage/cloudFiles'
+import { uploadSongFile, deleteAllSongFiles, MAX_CLOUD_FILE } from '../storage/cloudFiles'
 import { importFromLink } from '../import/holychords'
 import { SortableList, SortableRow, DragHandle } from '../components/Sortable'
 import { TopBar, BackButton, Button, Field, inputClass } from '../components/ui'
@@ -161,7 +161,8 @@ export default function SongEditor({ song, onDone }: Props) {
     if (!song) return onDone()
     if (!confirm(`Видалити «${song.title}» назавжди?`)) return
     void deleteSongFile(song.id)
-    void deleteCloudFile(song.id)
+    // Разом зі спільним оригіналом прибираємо й особисті варіанти учасників
+    void deleteAllSongFiles(song.id)
     deleteSong(song.id)
     onDone()
   }

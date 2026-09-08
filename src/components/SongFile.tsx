@@ -8,7 +8,13 @@ import { Button } from './ui'
  * Показ оригіналу, з якого пісню імпортували: PDF з нотами, знімок, документ.
  * Файл лежить на пристрої, тому відкривається й без мережі.
  */
-export default function SongFile({ songId, fileName }: { songId: string; fileName?: string }) {
+export default function SongFile({ fileKey, fileName, personal }: {
+  /** Ключ файлу: пісня для спільного оригіналу або пісня+учасник для свого */
+  fileKey: string
+  fileName?: string
+  /** Свій варіант — тоді й пояснення інші: доправляти нема кому */
+  personal?: boolean
+}) {
   const [file, setFile] = useState<StoredFile | null>(null)
   const [url, setUrl] = useState<string | null>(null)
   const [state, setState] = useState<'loading' | 'fetching' | 'ready' | 'missing'>('loading')
@@ -28,22 +34,22 @@ export default function SongFile({ songId, fileName }: { songId: string; fileNam
     }
 
     void (async () => {
-      const local = await readSongFile(songId)
+      const local = await readSongFile(fileKey)
       if (!alive) return
 
       if (local) {
         show(local)
         // Файл є тут, але міг ще не потрапити в спільну базу — тоді решта
         // групи бачила б «недоступний». Доправляємо мовчки, у фоні.
-        if (local.size <= MAX_CLOUD_FILE && !(await cloudFileExists(songId))) {
-          void uploadSongFile(songId, local).catch(() => { /* спробуємо іншим разом */ })
+        if (local.size <= MAX_CLOUD_FILE && !(await cloudFileExists(fileKey))) {
+          void uploadSongFile(fileKey, local).catch(() => { /* спробуємо іншим разом */ })
         }
         return
       }
 
       // На цьому пристрої файлу немає — беремо зі спільної бази
       setState('fetching')
-      const fromCloud = await downloadSongFile(songId)
+      const fromCloud = await downloadSongFile(fileKey)
       if (!alive) return
       if (!fromCloud) {
         setState('missing')
@@ -58,7 +64,7 @@ export default function SongFile({ songId, fileName }: { songId: string; fileNam
       // Посилання на файл треба звільняти, інакше він висить у пам'яті
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [songId])
+  }, [fileKey])
 
   /**
    * Віддаємо файл системі, а не браузеру: інакше Chrome пропонує «завантажити
@@ -95,8 +101,11 @@ export default function SongFile({ songId, fileName }: { songId: string; fileNam
         </div>
         <p className="text-xs text-[var(--text-muted)] leading-relaxed max-w-xs mx-auto">
           {fileName
-            ? `«${fileName}» лежить на тому пристрої, де пісню додавали. Досить відкрити` +
-              ' там цю пісню — файл поїде в базу сам, і його побачать усі.'
+            ? personal
+              ? `«${fileName}» лежить на тому пристрої, де ти його додав. Відкрий там цю` +
+                ' пісню — файл поїде в базу, і буде з тобою на всіх пристроях.'
+              : `«${fileName}» лежить на тому пристрої, де пісню додавали. Досить відкрити` +
+                ' там цю пісню — файл поїде в базу сам, і його побачать усі.'
             : 'Текст пісні на місці, оригіналу файлу для неї немає.'}
         </p>
       </div>

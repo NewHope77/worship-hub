@@ -12,6 +12,8 @@ import RawSong from '../components/RawSong'
 import SongFile from '../components/SongFile'
 import { transposeRaw, sectionsToRaw } from '../chordpro/rawText'
 import { tidyRaw } from '../chordpro/tidy'
+import { saveSongFile, deleteSongFile } from '../storage/files'
+import { personalFileKey, uploadSongFile, deleteCloudFile, MAX_CLOUD_FILE } from '../storage/cloudFiles'
 import { TopBar, BackButton, Button, inputClass } from '../components/ui'
 
 const VIEW_HINT: Record<ViewMode, string> = {
@@ -46,6 +48,8 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
   /** Кнопки внизу ховаються під час читання й повертаються при русі вгору */
   const [barHidden, setBarHidden] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const myFileInput = useRef<HTMLInputElement>(null)
+  const [myFileNote, setMyFileNote] = useState('')
 
   // Що показувати — залежить від інструмента: барабанщику акорди не потрібні,
   // каподастр має сенс лише на акустиці, метроном — лише барабанщику
@@ -92,8 +96,16 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
   }, [])
 
   const layout = prefs.layout
+  /*
+   * Свій варіант файлу. Басист читає чарти з тактами й ступенями, а не
+   * текст з акордами: він вантажить власний файл, і бачить його лише він.
+   * Спільна пісня від цього не змінюється — решта групи читає своє.
+   */
+  const myFile = personal.personalFile ?? null
+  const myFileKey = me ? personalFileKey(song.id, me.id) : null
+
   // Файл показуємо лише там, де він справді є — інакше режим порожній
-  const hasFile = !!song.attachment
+  const hasFile = !!song.attachment || !!myFile
   const showFile = layout === 'file' && hasFile
   const showOriginal = layout === 'original' || showFile
 
@@ -141,6 +153,38 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
     if (!prefs.showCapo || personal.capo === 0) return null
     return `каподастр ${personal.capo} → форми в ${shapeKey}`
   }, [prefs.showCapo, personal.capo, shapeKey])
+
+  /**
+   * Свій файл: кладемо на пристрій, віддаємо в базу під власним ключем
+   * і запам'ятовуємо в особистому — спільної пісні це не торкається.
+   */
+  const takeMyFile = async (file: File) => {
+    if (!myFileKey) return
+    if (file.size > MAX_CLOUD_FILE) {
+      setMyFileNote('Файл завеликий — до 8 МБ')
+      return
+    }
+    try {
+      const info = await saveSongFile(myFileKey, file)
+      void uploadSongFile(myFileKey, { ...info, blob: file })
+        .catch(() => { /* доправимо, коли відкриє пісню */ })
+      setPersonal(song.id, { personalFile: info })
+      setPrefs({ layout: 'file' })
+      setMyFileNote('')
+    } catch {
+      setMyFileNote('Не вдалося зберегти файл')
+    }
+  }
+
+  const dropMyFile = () => {
+    if (myFileKey) {
+      void deleteSongFile(myFileKey)
+      void deleteCloudFile(myFileKey)
+    }
+    setPersonal(song.id, { personalFile: undefined })
+    if (!song.attachment) setPrefs({ layout: 'parsed' })
+    setMyFileNote('')
+  }
 
   /** Міняє тіло однієї секції — саме там акорди прив'язані до складів */
   const editSection = (sectionId: string, fn: (body: string) => string) => {
@@ -284,10 +328,55 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
             </div>
             <div className="text-[11px] text-[var(--text-faint)] mt-1.5">
               {showFile
-                ? t('view.fileHint')
+                ? myFile
+                  ? 'Твій власний файл — його бачиш тільки ти'
+                  : t('view.fileHint')
                 : showOriginal
                   ? 'Вигляд, відступи й переноси — як у джерелі, символ у символ'
                   : 'Переноситься під ширину екрана, акорди прив’язані до складів'}
+            </div>
+          </div>
+
+          {/*
+            Свій формат пісні. Комусь потрібні не акорди над словами, а чарт
+            із тактами й ступенями — такий файл лишається особистим, як і
+            тональність чи нотатки.
+          */}
+          <div>
+            <div className="text-xs font-medium text-[var(--text-muted)] mb-2">Мій файл</div>
+            <input
+              ref={myFileInput}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,application/pdf,image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void takeMyFile(file)
+              }}
+            />
+            {myFile ? (
+              <>
+                <div className="flex items-center gap-2 text-sm mb-2">
+                  <span className="truncate flex-1">{myFile.name}</span>
+                </div>
+                <div className="flex gap-2">
+                  <Button className="flex-1" onClick={() => myFileInput.current?.click()}>
+                    Замінити
+                  </Button>
+                  <Button variant="danger" className="flex-1" onClick={dropMyFile}>
+                    Прибрати
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <Button className="w-full" onClick={() => myFileInput.current?.click()}>
+                Завантажити свій варіант
+              </Button>
+            )}
+            <div className="text-[11px] text-[var(--text-faint)] mt-1.5">
+              {myFileNote || 'Свій формат цієї пісні — чарт, ноти, що завгодно. Бачиш його' +
+                ' тільки ти, решта групи читає спільний текст.'}
             </div>
           </div>
 
@@ -458,7 +547,11 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto">
         {showFile ? (
-          <SongFile songId={song.id} fileName={song.attachment?.name} />
+          myFile && myFileKey ? (
+            <SongFile fileKey={myFileKey} fileName={myFile.name} personal />
+          ) : (
+            <SongFile fileKey={song.id} fileName={song.attachment?.name} />
+          )
         ) : showOriginal ? (
           <div
             className="px-3 pt-3 overflow-x-auto"

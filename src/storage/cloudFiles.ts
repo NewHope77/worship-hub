@@ -21,6 +21,15 @@ export const FILE_ROW_PREFIX = 'file:'
  */
 export const MAX_CLOUD_FILE = 8 * 1024 * 1024
 
+/**
+ * Ключ свого варіанта файлу. Особисті файли живуть поряд зі спільними,
+ * але під власним ключем — тож не перетинаються між учасниками.
+ */
+export function personalFileKey(songId: string, memberId: string): string {
+  return `${songId}::${memberId}`
+}
+
+
 interface CloudFileRow {
   name: string
   type: string
@@ -146,5 +155,22 @@ export async function deleteCloudFile(songId: string): Promise<void> {
     })
   } catch {
     /* не вийшло — рядок просто полежить зайвим */
+  }
+}
+
+/**
+ * Прибирає і спільний оригінал пісні, і всі особисті варіанти учасників —
+ * коли пісню видалили, тримати їх немає для чого.
+ */
+export async function deleteAllSongFiles(songId: string): Promise<void> {
+  const target = endpoint()
+  if (!target) return
+  try {
+    await fetch(
+      `${target.url}?id=like.${encodeURIComponent(FILE_ROW_PREFIX + songId + '*')}`,
+      { method: 'DELETE', headers: headers(target.key) },
+    )
+  } catch {
+    /* не вийшло — рядки просто полежать зайвими */
   }
 }

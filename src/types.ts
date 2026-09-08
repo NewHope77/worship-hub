@@ -104,6 +104,12 @@ export interface SongPersonal {
   metronomeTempo?: number | null
   /** Розмір такту для метронома */
   metronomeSignature?: string
+  /**
+   * Свій варіант пісні файлом — його бачить лише власник.
+   * Басист читає чарти з тактами й ступенями, а не текст з акордами;
+   * решті групи його файл ні до чого, тому він лежить в особистому.
+   */
+  personalFile?: { name: string; type: string; size: number }
 }
 
 export interface SetlistItem {

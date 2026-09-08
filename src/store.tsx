@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { pushLocalFilesToCloud } from './storage/syncFiles'
+import { personalFileKey } from './storage/cloudFiles'
 import type { ReactNode } from 'react'
 import type { AppData, Member, MemberPrefs, Setlist, Song, SongPersonal, ViewMode } from './types'
 import { INSTRUMENTS } from './types'
@@ -77,9 +78,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setData(d)
       setReady(true)
       // Оригінали, що лежать лише тут, доправляємо в спільну базу — щоб
-      // знімки й документи бачили всі, а не тільки той, хто їх додав
+      // знімки й документи бачили всі, а не тільки той, хто їх додав.
+      // Свої варіанти теж: вони особисті, але мають бути на всіх пристроях.
       const withFiles = d.songs.filter((s) => s.attachment).map((s) => s.id)
-      if (withFiles.length) void pushLocalFilesToCloud(withFiles)
+      const mine = d.personal
+        .filter((p) => p.personalFile)
+        .map((p) => personalFileKey(p.songId, p.memberId))
+      if (withFiles.length || mine.length) void pushLocalFilesToCloud([...withFiles, ...mine])
     })
     const unsub = storage.subscribe((d) => {
       skipSave.current = true
