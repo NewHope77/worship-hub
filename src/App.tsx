@@ -5,6 +5,7 @@ import Login from './screens/Login'
 import SongList from './screens/SongList'
 import SongView from './screens/SongView'
 import SongEditor from './screens/SongEditor'
+import BulkImport from './screens/BulkImport'
 import Profile from './screens/Profile'
 import { SetlistList, SetlistView } from './screens/Setlists'
 
@@ -15,6 +16,7 @@ type Route =
   | { name: 'song'; songId: string; setlistTranspose: number | null }
   | { name: 'editSong'; songId: string | null }
   | { name: 'setlist'; setlistId: string }
+  | { name: 'bulk' }
 
 const TABS: { id: Tab; labelKey: 'nav.songs' | 'nav.setlists' | 'nav.me'; icon: string }[] = [
   { id: 'songs', labelKey: 'nav.songs', icon: '🎼' },
@@ -56,6 +58,10 @@ export default function App() {
     return <SongEditor song={song} onDone={back} />
   }
 
+  if (route.name === 'bulk') {
+    return <BulkImport onDone={back} />
+  }
+
   if (route.name === 'setlist' && setlist) {
     return (
       <SetlistView
@@ -78,6 +84,7 @@ export default function App() {
           <SongList
             onOpen={(s) => setRoute({ name: 'song', songId: s.id, setlistTranspose: null })}
             onNew={() => setRoute({ name: 'editSong', songId: null })}
+            onBulk={() => setRoute({ name: 'bulk' })}
             onEdit={(s) => setRoute({ name: 'editSong', songId: s.id })}
           />
         )}

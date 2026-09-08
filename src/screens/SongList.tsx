@@ -10,10 +10,12 @@ import ActionSheet from '../components/ActionSheet'
 interface Props {
   onOpen(song: Song): void
   onNew(): void
+  /** Гуртове завантаження файлів — кілька пісень чи чартів за раз */
+  onBulk(): void
   onEdit(song: Song): void
 }
 
-export default function SongList({ onOpen, onNew, onEdit }: Props) {
+export default function SongList({ onOpen, onNew, onEdit, onBulk }: Props) {
   const { data, personalFor, deleteSong, reorderSongs, t } = useStore()
   const [q, setQ] = useState('')
   const [tag, setTag] = useState<string | null>(null)
@@ -76,7 +78,13 @@ export default function SongList({ onOpen, onNew, onEdit }: Props) {
               </Button>
             )}
             {!reordering && (
-              <Button variant="primary" onClick={onNew} className="!px-3 !py-2">{t('songs.add')}</Button>
+              <>
+                {/* Гуртом — коли треба додати одразу пачку файлів */}
+                <Button onClick={onBulk} className="!px-3 !py-2" aria-label="Гуртове завантаження">
+                  📥
+                </Button>
+                <Button variant="primary" onClick={onNew} className="!px-3 !py-2">{t('songs.add')}</Button>
+              </>
             )}
           </div>
         }
