@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Setlist, Song } from './types'
 import { useStore } from './store'
 import Login from './screens/Login'
@@ -8,6 +8,7 @@ import SongEditor from './screens/SongEditor'
 import BulkImport from './screens/BulkImport'
 import Profile from './screens/Profile'
 import { SetlistList, SetlistView } from './screens/Setlists'
+import ActionSheet from './components/ActionSheet'
 
 type Tab = 'songs' | 'setlists' | 'me'
 
@@ -27,7 +28,61 @@ const TABS: { id: Tab; labelKey: 'nav.songs' | 'nav.setlists' | 'nav.me'; icon: 
 export default function App() {
   const { me, ready, data, t } = useStore()
   const [tab, setTab] = useState<Tab>('songs')
-  const [route, setRoute] = useState<Route>({ name: 'tabs' })
+  /*
+   * Екрани тримаємо стосом і синхронізуємо з історією браузера — інакше
+   * системна кнопка «назад» на телефоні закриває застосунок з першого ж
+   * натискання, замість повернутись на крок назад.
+   */
+  const [stack, setStack] = useState<Route[]>([{ name: 'tabs' }])
+  const route = stack[stack.length - 1]
+  const [askExit, setAskExit] = useState(false)
+
+  // Обробник «назад» живе поза рендером, тож актуальний стан беремо з ref
+  const stackRef = useRef(stack)
+  stackRef.current = stack
+  const tabRef = useRef(tab)
+  tabRef.current = tab
+  const leaving = useRef(false)
+
+  useEffect(() => {
+    // Зайвий запис в історії: його «з'їдає» перше натискання «назад»,
+    // і застосунок лишається відкритим
+    history.pushState({ wh: true }, '')
+
+    const onPop = () => {
+      if (leaving.current) return
+      if (stackRef.current.length > 1) {
+        setStack((s) => s.slice(0, -1))
+        return
+      }
+      // Верхній рівень: запобіжник треба повернути, інакше наступне
+      // натискання закриє застосунок повз наше питання
+      history.pushState({ wh: true }, '')
+      if (tabRef.current !== 'songs') {
+        setTab('songs')
+        return
+      }
+      setAskExit(true)
+    }
+
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  /** Перехід на новий екран — з відповідним записом в історії */
+  const go = (r: Route) => {
+    setStack((s) => [...s, r])
+    history.pushState({ wh: true }, '')
+  }
+
+  const exitApp = () => {
+    leaving.current = true
+    setAskExit(false)
+    // Знімаємо власні записи — далі система закриває застосунок сама
+    history.go(-2)
+    // Якщо вікном керує браузер, а не система
+    setTimeout(() => window.close(), 300)
+  }
 
   if (!ready) {
     return <div className="min-h-full grid place-items-center text-[var(--text-faint)]">завантаження…</div>
@@ -41,7 +96,9 @@ export default function App() {
     ? data.setlists.find((s) => s.id === route.setlistId) ?? null
     : null
 
-  const back = () => setRoute({ name: 'tabs' })
+  // Повернення завжди через історію: так системна «назад» і кнопки
+  // всередині застосунку роблять те саме
+  const back = () => history.back()
 
   if (route.name === 'song' && song) {
     return (
@@ -49,7 +106,7 @@ export default function App() {
         song={song}
         setlistTranspose={route.setlistTranspose}
         onBack={back}
-        onEdit={() => setRoute({ name: 'editSong', songId: song.id })}
+        onEdit={() => go({ name: 'editSong', songId: song.id })}
       />
     )
   }
@@ -68,7 +125,7 @@ export default function App() {
         setlist={setlist}
         onBack={back}
         onOpenSong={(s: Song, transpose: number) =>
-          setRoute({ name: 'song', songId: s.id, setlistTranspose: transpose })}
+          go({ name: 'song', songId: s.id, setlistTranspose: transpose })}
       />
     )
   }
@@ -82,14 +139,14 @@ export default function App() {
       <div className="flex-1 pb-[calc(7rem+env(safe-area-inset-bottom,0px))]">
         {tab === 'songs' && (
           <SongList
-            onOpen={(s) => setRoute({ name: 'song', songId: s.id, setlistTranspose: null })}
-            onNew={() => setRoute({ name: 'editSong', songId: null })}
-            onBulk={() => setRoute({ name: 'bulk' })}
-            onEdit={(s) => setRoute({ name: 'editSong', songId: s.id })}
+            onOpen={(s) => go({ name: 'song', songId: s.id, setlistTranspose: null })}
+            onNew={() => go({ name: 'editSong', songId: null })}
+            onBulk={() => go({ name: 'bulk' })}
+            onEdit={(s) => go({ name: 'editSong', songId: s.id })}
           />
         )}
         {tab === 'setlists' && (
-          <SetlistList onOpen={(sl) => setRoute({ name: 'setlist', setlistId: sl.id })} />
+          <SetlistList onOpen={(sl) => go({ name: 'setlist', setlistId: sl.id })} />
         )}
         {tab === 'me' && <Profile />}
       </div>
@@ -115,6 +172,15 @@ export default function App() {
           ))}
         </div>
       </nav>
+
+      {askExit && (
+        <ActionSheet
+          title="Вийти із застосунку?"
+          subtitle="Пісні й налаштування збережені — усе буде на місці"
+          onClose={() => setAskExit(false)}
+          actions={[{ label: 'Вийти', icon: '👋', danger: true, onClick: exitApp }]}
+        />
+      )}
     </div>
   )
 }

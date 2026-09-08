@@ -52,9 +52,9 @@ export default function BulkImport({ onDone }: { onDone(): void }) {
     [data.songs],
   )
 
-  const take = (files: FileList) => {
+  const take = (files: File[]) => {
     const next: Row[] = []
-    for (const file of Array.from(files)) {
+    for (const file of files) {
       if (!isSupported(file.name) && !file.type.startsWith('image/')) {
         next.push({
           file, action: 'skip', songId: null, title: file.name, score: 0,
@@ -163,9 +163,11 @@ export default function BulkImport({ onDone }: { onDone(): void }) {
           accept=".pdf,.docx,.txt,.text,.md,.cho,.chopro,.chordpro,.crd,.pro,.onsong,.png,.jpg,.jpeg,.webp,.gif,.bmp,application/pdf,image/*"
           className="hidden"
           onChange={(e) => {
-            const files = e.target.files
+            // Копіюємо ДО очищення поля: FileList живий, і після скидання
+            // value він порожніє разом з ним
+            const picked = Array.from(e.target.files ?? [])
             e.target.value = ''
-            if (files?.length) take(files)
+            if (picked.length) take(picked)
           }}
         />
 

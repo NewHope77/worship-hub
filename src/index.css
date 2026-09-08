@@ -136,12 +136,31 @@ body::before {
   body::before { display: none; }
 }
 
+/*
+ * Потягнути пальцем згори — і сторінка перезавантажувалась, викидаючи на
+ * початок. Заборона потрібна саме на html: body тут не головний прокрутник,
+ * і жест доходив до сторінки повз нього.
+ */
+html {
+  overscroll-behavior-y: none;
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+}
+
+/*
+ * Дотяг усередині списку чи пісні не має пробиватись до сторінки —
+ * інакше жест знову перетворюється на перезавантаження.
+ */
+.overflow-y-auto,
+.overflow-auto,
+.overflow-x-auto {
+  overscroll-behavior: contain;
 }
 
 /* Безпечні зони iPhone */
