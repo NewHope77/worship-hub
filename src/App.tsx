@@ -9,6 +9,7 @@ import BulkImport from './screens/BulkImport'
 import Profile from './screens/Profile'
 import { SetlistList, SetlistView } from './screens/Setlists'
 import ActionSheet from './components/ActionSheet'
+import { rememberRoute, recallRoute } from './navMemory'
 
 type Tab = 'songs' | 'setlists' | 'me'
 
@@ -27,13 +28,16 @@ const TABS: { id: Tab; labelKey: 'nav.songs' | 'nav.setlists' | 'nav.me'; icon: 
 
 export default function App() {
   const { me, ready, data, t } = useStore()
-  const [tab, setTab] = useState<Tab>('songs')
+  // Що було відкрито до оновлення сторінки — щоб жест «потягнути згори»
+  // не починав усе заново
+  const saved = useRef(recallRoute<Route>()).current
+  const [tab, setTab] = useState<Tab>((saved?.tab as Tab) ?? 'songs')
   /*
    * Екрани тримаємо стосом і синхронізуємо з історією браузера — інакше
    * системна кнопка «назад» на телефоні закриває застосунок з першого ж
    * натискання, замість повернутись на крок назад.
    */
-  const [stack, setStack] = useState<Route[]>([{ name: 'tabs' }])
+  const [stack, setStack] = useState<Route[]>(saved?.stack ?? [{ name: 'tabs' }])
   const route = stack[stack.length - 1]
   const [askExit, setAskExit] = useState(false)
 
@@ -46,8 +50,10 @@ export default function App() {
 
   useEffect(() => {
     // Зайвий запис в історії: його «з'їдає» перше натискання «назад»,
-    // і застосунок лишається відкритим
-    history.pushState({ wh: true }, '')
+    // і застосунок лишається відкритим. Після оновлення сторінки історія
+    // теж порожня, тож відновлюємо по запису на кожен відкритий екран.
+    const depth = (saved?.stack.length ?? 1)
+    for (let i = 0; i < depth; i++) history.pushState({ wh: true }, '')
 
     const onPop = () => {
       if (leaving.current) return
@@ -68,6 +74,8 @@ export default function App() {
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
+
+  useEffect(() => { rememberRoute(stack, tab) }, [stack, tab])
 
   /** Перехід на новий екран — з відповідним записом в історії */
   const go = (r: Route) => {

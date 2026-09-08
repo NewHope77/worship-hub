@@ -12,6 +12,7 @@ import RawSong from '../components/RawSong'
 import SongFile from '../components/SongFile'
 import { transposeRaw, sectionsToRaw } from '../chordpro/rawText'
 import { tidyRaw } from '../chordpro/tidy'
+import { rememberScroll, recallScroll } from '../navMemory'
 import { saveSongFile, deleteSongFile } from '../storage/files'
 import { personalFileKey, uploadSongFile, deleteCloudFile, MAX_CLOUD_FILE } from '../storage/cloudFiles'
 import { TopBar, BackButton, Button, inputClass } from '../components/ui'
@@ -120,7 +121,11 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
   const showFile = layout === 'file' && hasFile
   const showOriginal = layout === 'original' || showFile
 
-  // Прокрутка вниз — читання, кнопки не потрібні; вгору — знову потрібні
+  // Прокрутка вниз — читання, кнопки не потрібні; вгору — знову потрібні.
+  // Заразом запам'ятовуємо місце: після оновлення сторінки читання має
+  // тривати звідти ж, а не з початку пісні.
+  const scrollKey = `song:${song.id}:${layout}`
+
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
@@ -129,11 +134,23 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
       const now = el.scrollTop
       if (Math.abs(now - last) < 12) return
       setBarHidden(now > last && now > 40)
+      rememberScroll(scrollKey, now)
       last = now
     }
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
-  }, [showFile, showOriginal])
+  }, [showFile, showOriginal, scrollKey])
+
+  // Повертаємось на те саме місце — коли вміст уже намальований і має висоту
+  useEffect(() => {
+    const el = scrollRef.current
+    const saved = recallScroll(scrollKey)
+    if (!el || !saved) return
+    const restore = requestAnimationFrame(() => {
+      el.scrollTop = Math.min(saved, el.scrollHeight - el.clientHeight)
+    })
+    return () => cancelAnimationFrame(restore)
+  }, [scrollKey])
 
 
   // Текст «як у файлі». Для пісень, доданих раніше, збираємо його з секцій.
