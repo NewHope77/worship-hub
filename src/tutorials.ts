@@ -57,8 +57,13 @@ export interface SearchTarget {
 export function searchTarget(song: SongRef): SearchTarget {
   const title = (song.originalTitle ?? '').trim()
   const artist = (song.originalArtist ?? '').trim()
-  if (title) return { title: cleanTitle(title), artist, isOriginal: true }
-  return { title: cleanTitle(song.title), artist: song.author.trim(), isOriginal: false }
+  return {
+    title: cleanTitle(title || song.title),
+    // Виконавець оригіналу корисний навіть сам по собі: він відсіває чужі
+    // версії, хай навіть назва поки лишається перекладеною
+    artist: artist || song.author.trim(),
+    isOriginal: !!title,
+  }
 }
 
 /** Чи варто підказати, що оригінал ще не вказано */
