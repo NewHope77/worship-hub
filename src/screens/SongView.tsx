@@ -13,6 +13,7 @@ import SongFile from '../components/SongFile'
 import { transposeRaw, sectionsToRaw } from '../chordpro/rawText'
 import { tidyRaw } from '../chordpro/tidy'
 import { rememberScroll, recallScroll } from '../navMemory'
+import Tutorials from '../components/Tutorials'
 import { saveSongFile, deleteSongFile } from '../storage/files'
 import { personalFileKey, uploadSongFile, deleteCloudFile, MAX_CLOUD_FILE } from '../storage/cloudFiles'
 import { TopBar, BackButton, Button, inputClass } from '../components/ui'
@@ -47,7 +48,7 @@ export default function SongView({
 }: Props) {
   const { prefs, setPrefs, personalFor, setPersonal, me, upsertSong, t } = useStore()
   const personal = personalFor(song.id)
-  const [panel, setPanel] = useState<'none' | 'settings' | 'note'>('none')
+  const [panel, setPanel] = useState<'none' | 'settings' | 'note' | 'tutorials'>('none')
   const [editing, setEditing] = useState(false)
   const [spot, setSpot] = useState<ChordSpot | null>(null)
   const [picking, setPicking] = useState<ChordSpot | null>(null)
@@ -316,6 +317,16 @@ export default function SongView({
         }
         right={
           <div className="flex items-center gap-1">
+            <button onClick={() => setPanel(panel === 'tutorials' ? 'none' : 'tutorials')}
+              aria-label="Розбір партій"
+              className={`w-9 h-9 grid place-items-center rounded-full transition ${
+                panel === 'tutorials' ? 'bg-amber-500 text-slate-950' : 'hover:bg-[var(--surface-hover)] text-[var(--text)]'}`}>
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+                strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
             <button onClick={() => setPanel(panel === 'note' ? 'none' : 'note')}
               aria-label="Нотатки"
               className={`w-9 h-9 grid place-items-center rounded-full transition ${
@@ -609,6 +620,13 @@ export default function SongView({
             <Button onClick={onEdit} className="flex-1">{t('view.editSong')}</Button>
             <Button onClick={() => window.print()}>{t('common.print')}</Button>
           </div>
+        </div>
+      )}
+
+      {panel === 'tutorials' && !immersive && (
+        <div className="no-print glass-bar rounded-3xl mx-3 mt-3 px-4 py-4 relative z-20
+                        max-h-[calc(100dvh-8rem)] overflow-y-auto">
+          <Tutorials song={song} onSave={upsertSong} />
         </div>
       )}
 

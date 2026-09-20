@@ -61,6 +61,19 @@ export interface Section {
   body: string
 }
 
+/**
+ * Розбір партії — відео, за яким музикант вчить свою партію.
+ * Зберігається в пісні, тож знайдене одним доступне всій групі.
+ */
+export interface Tutorial {
+  id: string
+  instrument: InstrumentId
+  url: string
+  /** Необов'язковий підпис: «з другого куплета», «спрощений варіант» */
+  note: string
+  addedBy: string
+}
+
 export interface Song {
   id: string
   title: string
@@ -76,6 +89,8 @@ export interface Song {
   youtubeUrl: string
   /** Загальні нотатки — бачать усі */
   notes: string
+  /** Розбори партій по інструментах — спільні для групи */
+  tutorials?: Tutorial[]
   /** Оригінальний файл, з якого пісню імпортували — його можна відкрити як є */
   attachment?: { name: string; type: string; size: number }
   /**
