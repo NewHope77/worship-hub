@@ -4,6 +4,7 @@ import { INSTRUMENTS, playsInstrument, needsChords } from '../types'
 import { LANGS } from '../i18n'
 import { BUILD_TIME } from '../pwa'
 import { notifySupported, notifyEnabled, enableNotifications, disableNotifications } from '../notify'
+import { subscribeDevice, unsubscribeDevice, pushSupported } from '../push'
 import { useStore } from '../store'
 import { newId } from '../chordpro/parse'
 import { isCloudConnected } from '../storage'
@@ -168,6 +169,7 @@ export default function Profile() {
                     setNotifyNote('')
                     if (!e.target.checked) {
                       disableNotifications()
+                      void unsubscribeDevice()
                       setNotifyOn(false)
                       return
                     }
@@ -175,6 +177,15 @@ export default function Profile() {
                     setNotifyOn(ok)
                     if (!ok) {
                       setNotifyNote('Телефон не дозволив сповіщення. Увімкни їх для застосунку в налаштуваннях телефона.')
+                      return
+                    }
+                    // Реєструємо телефон у розсилці — саме це дає сповіщення
+                    // тоді, коли застосунок закрито
+                    if (pushSupported() && meId) {
+                      const subscribed = await subscribeDevice(meId)
+                      setNotifyNote(subscribed
+                        ? 'Готово: сповіщення приходитимуть і при закритому застосунку.'
+                        : 'Увімкнено. Поки застосунок закритий, сповіщення можуть не приходити.')
                     }
                   }}
                 />

@@ -45,6 +45,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        /*
+         * Обробник сповіщень підмішується до згенерованого робітника, а не
+         * замінює його: офлайн-робота й автооновлення лишаються як були.
+         */
+        importScripts: ['push-sw.js'],
         navigateFallback: 'index.html',
         /*
          * Без цих двох рядків нова версія чекає, доки закриються всі вкладки

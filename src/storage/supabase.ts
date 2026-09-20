@@ -6,6 +6,7 @@ import type { CloudConfig } from './config'
 import { seedData } from '../data/seed'
 import { migrateSetlists } from '../data/migrateSetlists'
 import { FILE_ROW_PREFIX } from './cloudFiles'
+import { PUSH_ROW_PREFIX } from '../push'
 
 /**
  * Спільна база для всієї групи.
@@ -61,7 +62,9 @@ export function createSupabaseAdapter(config: CloudConfig): StorageAdapter {
       client.from('prefs').select('id,data'),
       // Оригінали файлів лежать у цій же таблиці, але тягнути їх на кожному
       // запуску не можна — вони важать більше за всю решту разом узяту
-      client.from('shared').select('id,data').not('id', 'like', `${FILE_ROW_PREFIX}%`),
+      client.from('shared').select('id,data')
+        .not('id', 'like', `${FILE_ROW_PREFIX}%`)
+        .not('id', 'like', `${PUSH_ROW_PREFIX}%`),
     ])
 
     const firstError = [members, songs, setlists, personal, prefs, shared].find((r) => r.error)?.error

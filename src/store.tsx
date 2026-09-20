@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { pushLocalFilesToCloud } from './storage/syncFiles'
 import { showNotice } from './notify'
+import { announce } from './push'
 import { personalFileKey } from './storage/cloudFiles'
 import type { ReactNode } from 'react'
 import type { AppData, Member, MemberPrefs, Setlist, Song, SongPersonal, ViewMode } from './types'
@@ -184,6 +185,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setData((d) => {
         const next = { ...song, updatedAt: Date.now() }
         const i = d.songs.findIndex((s) => s.id === song.id)
+        // Пісня нова — просимо сервер сповістити решту групи. Ті, хто
+        // тримає застосунок відкритим, і так побачать смужку; розсилка
+        // потрібна тим, у кого застосунок закритий
+        if (i === -1 && meIdRef.current) {
+          void announce('Нова пісня', next.title || 'Без назви', meIdRef.current)
+        }
         const songs = i === -1 ? [...d.songs, next] : d.songs.map((s) => (s.id === song.id ? next : s))
         const songOrder = i === -1 && d.songOrder?.length
           ? [...d.songOrder, song.id]
