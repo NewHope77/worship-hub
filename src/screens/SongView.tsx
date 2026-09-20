@@ -33,11 +33,18 @@ interface Props {
   song: Song
   /** Транспонування, задане сет-листом (перекриває особисте) */
   setlistTranspose?: number | null
+  /** Котра пісня зі скількох, коли відкрито із служіння */
+  setlistPosition?: { at: number; total: number } | null
+  onPrevSong?(): void
+  onNextSong?(): void
   onBack(): void
   onEdit(): void
 }
 
-export default function SongView({ song, setlistTranspose = null, onBack, onEdit }: Props) {
+export default function SongView({
+  song, setlistTranspose = null, setlistPosition = null,
+  onPrevSong, onNextSong, onBack, onEdit,
+}: Props) {
   const { prefs, setPrefs, personalFor, setPersonal, me, upsertSong, t } = useStore()
   const personal = personalFor(song.id)
   const [panel, setPanel] = useState<'none' | 'settings' | 'note'>('none')
@@ -152,8 +159,14 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
    */
   useEffect(() => {
     const el = scrollRef.current
+    if (!el) return
     const saved = recallScroll(scrollKey)
-    if (!el || !saved) return
+    // Перемкнулись на іншу пісню служіння — вона має початись згори,
+    // а не з того місця, де стояла попередня
+    if (!saved) {
+      el.scrollTop = 0
+      return
+    }
 
     let done = false
     const apply = () => {
@@ -334,6 +347,22 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
           </div>
         }
       />
+      )}
+
+      {/*
+        Перемикач пісень служіння. Живе поза прокруткою тексту, тож
+        лишається на місці, хоч куди б догортали пісню.
+      */}
+      {setlistPosition && !immersive && (
+        <div className="no-print px-3 pt-2">
+          <div className="glass-bar rounded-2xl flex items-center gap-1 px-1 py-1">
+            <SetlistStep label="Попередня пісня" onClick={onPrevSong} dir="prev" />
+            <div className="flex-1 text-center text-xs text-[var(--text-muted)] font-medium">
+              {setlistPosition.at} з {setlistPosition.total}
+            </div>
+            <SetlistStep label="Наступна пісня" onClick={onNextSong} dir="next" />
+          </div>
+        </div>
       )}
 
       {panel === 'settings' && !immersive && (
@@ -762,6 +791,29 @@ export default function SongView({ song, setlistTranspose = null, onBack, onEdit
         />
       )}
     </div>
+  )
+}
+
+/** Стрілка переходу до сусідньої пісні служіння */
+function SetlistStep({ label, onClick, dir }: {
+  label: string
+  onClick?(): void
+  dir: 'prev' | 'next'
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={!onClick}
+      aria-label={label}
+      className="w-11 h-9 grid place-items-center rounded-xl transition active:scale-90
+                 text-[var(--text)] enabled:hover:bg-[var(--surface-hover)]
+                 disabled:opacity-25 disabled:active:scale-100"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d={dir === 'next' ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'} />
+      </svg>
+    </button>
   )
 }
 

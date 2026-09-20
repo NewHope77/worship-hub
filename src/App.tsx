@@ -15,7 +15,15 @@ type Tab = 'songs' | 'setlists' | 'me'
 
 type Route =
   | { name: 'tabs' }
-  | { name: 'song'; songId: string; setlistTranspose: number | null }
+  | {
+      name: 'song'
+      songId: string
+      setlistTranspose: number | null
+      /** З якого сету відкрито — щоб гортати служіння, не вертаючись у список */
+      setlistId?: string
+      /** Саме цей рядок сету: одна пісня може стояти в служінні двічі */
+      itemId?: string
+    }
   | { name: 'editSong'; songId: string | null }
   | { name: 'setlist'; setlistId: string }
   | { name: 'bulk' }
@@ -77,6 +85,10 @@ export default function App() {
 
   useEffect(() => { rememberRoute(stack, tab) }, [stack, tab])
 
+  /** Заміна поточного екрана — для гортання сету «назад» веде в сет, а
+   *  не назад по всіх переглянутих піснях */
+  const replace = (r: Route) => setStack((st) => [...st.slice(0, -1), r])
+
   /** Перехід на новий екран — з відповідним записом в історії */
   const go = (r: Route) => {
     setStack((s) => [...s, r])
@@ -109,10 +121,32 @@ export default function App() {
   const back = () => history.back()
 
   if (route.name === 'song' && song) {
+    // Пісні служіння підряд — щоб перемикатись прямо з відкритої пісні
+    const fromSetlist = route.setlistId
+      ? data.setlists.find((s) => s.id === route.setlistId) ?? null
+      : null
+    const queue = fromSetlist ? fromSetlist.blocks.flatMap((b) => b.items) : []
+    const at = queue.findIndex((i) => i.id === route.itemId)
+
+    const jump = (to: number) => {
+      const item = queue[to]
+      if (!item) return
+      replace({
+        name: 'song',
+        songId: item.songId,
+        setlistTranspose: item.transpose,
+        setlistId: route.setlistId,
+        itemId: item.id,
+      })
+    }
+
     return (
       <SongView
         song={song}
         setlistTranspose={route.setlistTranspose}
+        setlistPosition={at >= 0 ? { at: at + 1, total: queue.length } : null}
+        onPrevSong={at > 0 ? () => jump(at - 1) : undefined}
+        onNextSong={at >= 0 && at < queue.length - 1 ? () => jump(at + 1) : undefined}
         onBack={back}
         onEdit={() => go({ name: 'editSong', songId: song.id })}
       />
@@ -132,8 +166,14 @@ export default function App() {
       <SetlistView
         setlist={setlist}
         onBack={back}
-        onOpenSong={(s: Song, transpose: number) =>
-          go({ name: 'song', songId: s.id, setlistTranspose: transpose })}
+        onOpenSong={(s: Song, transpose: number, itemId: string) =>
+          go({
+            name: 'song',
+            songId: s.id,
+            setlistTranspose: transpose,
+            setlistId: setlist.id,
+            itemId,
+          })}
       />
     )
   }

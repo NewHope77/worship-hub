@@ -87,7 +87,7 @@ export function SetlistList({ onOpen }: { onOpen(sl: Setlist): void }) {
 export function SetlistView({ setlist, onBack, onOpenSong }: {
   setlist: Setlist
   onBack(): void
-  onOpenSong(song: Song, transpose: number): void
+  onOpenSong(song: Song, transpose: number, itemId: string): void
 }) {
   const { data, upsertSetlist, deleteSetlist, t } = useStore()
   /** Блок, у який зараз обираємо пісню */
@@ -242,7 +242,7 @@ export function SetlistView({ setlist, onBack, onOpenSong }: {
                                       <div className="flex items-center gap-1 pl-1 pr-2">
                                         <DragHandle {...itemHandle} />
                                         <span className="text-xs text-[var(--text-faint)] font-mono w-4">{i + 1}</span>
-                                        <button onClick={() => onOpenSong(song, item.transpose)}
+                                        <button onClick={() => onOpenSong(song, item.transpose, item.id)}
                                           className="flex-1 min-w-0 text-left py-2.5 px-1">
                                           <div className="font-semibold truncate text-sm">{song.title}</div>
                                           <div className="text-[11px] text-[var(--text-faint)] truncate">
