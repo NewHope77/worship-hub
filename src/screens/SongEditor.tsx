@@ -4,6 +4,7 @@ import { SECTION_KINDS } from '../types'
 import { useStore } from '../store'
 import { newId, splitIntoSections, guessKind } from '../chordpro/parse'
 import { tidyRaw } from '../chordpro/tidy'
+import { guessOriginalArtist } from '../tutorials'
 import { keyOptions, isMinorKey } from '../chordpro/transpose'
 import { readSongFile } from '../import/files'
 import { saveSongFile, deleteSongFile } from '../storage/files'
@@ -83,6 +84,10 @@ export default function SongEditor({ song, onDone }: Props) {
       // Джерело зберігаємо прибраним: показ «як в оригіналі» має лишатись
       // схожим на файл, але без службових рядків і розкиданих акордів
       raw: rawText ? tidyRaw(rawText) : d.raw,
+      // Інколи ім'я оригінального виконавця стоїть просто в шапці чарту —
+      // тоді не треба питати його в людини
+      originalArtist: d.originalArtist
+        || (rawText ? guessOriginalArtist(rawText, fallbackTitle ?? d.title) : ''),
     }))
     setPasteOpen(false)
     setPasteText('')

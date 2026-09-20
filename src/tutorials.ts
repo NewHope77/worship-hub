@@ -119,3 +119,49 @@ export function linkLabel(url: string): string {
     return 'посилання'
   }
 }
+
+/**
+ * Службові слова, які в шапці чарту трапляються латиницею, але виконавцем
+ * не є: позначки секцій, метадані й самі акорди.
+ */
+const NOT_A_NAME = new Set([
+  'intro', 'verse', 'chorus', 'bridge', 'outro', 'tag', 'pre', 'prechorus',
+  'instrumental', 'interlude', 'ending', 'live', 'key', 'bpm', 'time', 'capo',
+  'tempo', 'lyrics', 'chords', 'words', 'music', 'select', 'all', 'add',
+  'comment', 'band', 'pdf', 'ccli', 'song', 'worship',
+])
+
+/** Схоже на акорд, а не на слово: G, Am, F#m7, Dsus4, C/E */
+const CHORD_LIKE = /^[A-H][b#]?(?:m|maj|min|dim|aug|sus|add)?\d*(?:\/[A-H][b#]?)?$/
+
+/**
+ * Дістає ім'я виконавця з шапки чарту: у більшості файлів воно стоїть
+ * одразу під назвою, часто в дужках — «Дом молитвы (Misty Edwards)».
+ * Здогад свідомо обережний: краще не вгадати, ніж підставити акорд.
+ */
+export function guessOriginalArtist(raw: string, title = ''): string {
+  const head = raw.replace(/\r\n?/g, '\n').split('\n').slice(0, 5)
+
+  const candidates: string[] = []
+  for (const line of head) {
+    // Спершу те, що в дужках — там ім'я стоїть найчастіше
+    for (const m of line.matchAll(/[(\[]([^)\]]{3,40})[)\]]/g)) candidates.push(m[1])
+    // Інакше — окремий рядок, якщо він не сам заголовок пісні
+    if (line.trim() && line.trim() !== title.trim()) candidates.push(line)
+  }
+
+  for (const candidate of candidates) {
+    const words = candidate.trim().split(/\s+/)
+    if (words.length < 2 || words.length > 4) continue
+    const fits = words.every((w) => {
+      const clean = w.replace(/[^A-Za-z'&.\-]/g, '')
+      if (clean.length < 2 || clean !== w.replace(/[^A-Za-z'&.\-]/g, '')) return false
+      if (CHORD_LIKE.test(w)) return false
+      if (NOT_A_NAME.has(clean.toLowerCase())) return false
+      // Ім'я пишуть з великої літери
+      return /^[A-Z&]/.test(clean)
+    })
+    if (fits) return words.join(' ').trim()
+  }
+  return ''
+}
