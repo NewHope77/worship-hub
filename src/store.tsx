@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { pushLocalFilesToCloud } from './storage/syncFiles'
+import { showNotice } from './notify'
 import { personalFileKey } from './storage/cloudFiles'
 import type { ReactNode } from 'react'
 import type { AppData, Member, MemberPrefs, Setlist, Song, SongPersonal, ViewMode } from './types'
@@ -46,6 +47,10 @@ interface Store {
   /** Замінити всі дані одразу — для відновлення з файлу */
   replaceAll(next: AppData): void
 
+  /** Хтось щойно додав пісню — показуємо це смужкою в застосунку */
+  notice: { title: string; body: string } | null
+  dismissNotice(): void
+
   personalFor(songId: string): SongPersonal
   /** Патч може бути функцією — тоді він бачить актуальне значення, а не те,
    *  що було на момент рендеру: інакше швидкі кліки поспіль губились. */
@@ -69,6 +74,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [langTick, setLangTick] = useState(0)
   // Не записуємо назад те, що щойно прилетіло ззовні
   const skipSave = useRef(true)
+  /** Пісні, які застосунок уже бачив — щоб відрізнити щойно додані */
+  const knownSongs = useRef<Set<string> | null>(null)
+  const [notice, setNotice] = useState<{ title: string; body: string } | null>(null)
+  // Обробник змін живе поза рендером, тож свій id беремо з ref
+  const meIdRef = useRef(meId)
+  meIdRef.current = meId
 
   useEffect(() => {
     let alive = true
@@ -77,6 +88,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       skipSave.current = true
       setData(d)
       setReady(true)
+      // Усе, що вже є, — не новина: інакше перший запуск засипав би
+      // сповіщеннями про кожну пісню в базі
+      knownSongs.current = new Set(d.songs.map((s) => s.id))
       // Оригінали, що лежать лише тут, доправляємо в спільну базу — щоб
       // знімки й документи бачили всі, а не тільки той, хто їх додав.
       // Свої варіанти теж: вони особисті, але мають бути на всіх пристроях.
@@ -88,6 +102,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
     const unsub = storage.subscribe((d) => {
       skipSave.current = true
+
+      // Свої ж додавання назад не оголошуємо
+      const seen = knownSongs.current
+      if (seen) {
+        const added = d.songs.filter((s) => !seen.has(s.id) && s.createdBy !== meIdRef.current)
+        if (added.length) {
+          const title = added.length === 1 ? 'Нова пісня' : `Нових пісень: ${added.length}`
+          const body = added.length === 1
+            ? added[0].title || 'Без назви'
+            : added.map((s) => s.title || 'Без назви').join(', ')
+          setNotice({ title, body })
+          void showNotice(title, body, 'new-songs')
+        }
+      }
+      knownSongs.current = new Set(d.songs.map((s) => s.id))
+
       setData(d)
     })
     return () => { alive = false; unsub() }
@@ -207,6 +237,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     replaceAll(next) {
       setData(next)
     },
+
+    notice,
+    dismissNotice: () => setNotice(null),
 
     personalFor(songId) {
       const id = `${meId}:${songId}`

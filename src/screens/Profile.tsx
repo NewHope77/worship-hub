@@ -3,6 +3,7 @@ import type { InstrumentId, Member } from '../types'
 import { INSTRUMENTS, playsInstrument, needsChords } from '../types'
 import { LANGS } from '../i18n'
 import { BUILD_TIME } from '../pwa'
+import { notifySupported, notifyEnabled, enableNotifications, disableNotifications } from '../notify'
 import { useStore } from '../store'
 import { newId } from '../chordpro/parse'
 import { isCloudConnected } from '../storage'
@@ -27,6 +28,8 @@ export default function Profile() {
   const [showMembers, setShowMembers] = useState(false)
   const [showCloud, setShowCloud] = useState(false)
   const [backupNote, setBackupNote] = useState('')
+  const [notifyOn, setNotifyOn] = useState(notifyEnabled)
+  const [notifyNote, setNotifyNote] = useState('')
   const backupInput = useRef<HTMLInputElement>(null)
 
   if (!me) return null
@@ -153,6 +156,36 @@ export default function Profile() {
                 : 'Світлий краще читається при яскравому світлі й на вулиці'}
             </div>
           </Field>
+
+          {notifySupported() && (
+            <div className="pt-1">
+              <label className="flex items-center gap-3 py-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={notifyOn}
+                  className="w-4 h-4 accent-amber-500"
+                  onChange={async (e) => {
+                    setNotifyNote('')
+                    if (!e.target.checked) {
+                      disableNotifications()
+                      setNotifyOn(false)
+                      return
+                    }
+                    const ok = await enableNotifications()
+                    setNotifyOn(ok)
+                    if (!ok) {
+                      setNotifyNote('Телефон не дозволив сповіщення. Увімкни їх для застосунку в налаштуваннях телефона.')
+                    }
+                  }}
+                />
+                <span className="text-sm text-[var(--text)]">Сповіщати, коли хтось додав пісню</span>
+              </label>
+              <p className="text-[11px] text-[var(--text-faint)] leading-relaxed pl-7">
+                {notifyNote || 'Приходить, поки застосунок відкритий або згорнутий. Якщо застосунок закрито,' +
+                  ' новина чекатиме всередині — побачиш, щойно зайдеш.'}
+              </p>
+            </div>
+          )}
 
           {playsInstrument(me, 'agtr') && (
             <label className="flex items-center gap-3 py-1 cursor-pointer">
