@@ -308,9 +308,25 @@ export default function SongEditor({ song, onDone }: Props) {
             </Field>
           </div>
           <div className="col-span-2">
-            <Field label="Автор / виконавець">
-              <input className={inputClass} value={draft.author} placeholder="напр. Hillsong, переклад…"
+            <Field label="Автор / виконавець" hint="чия версія — та, яку співає група">
+              <input className={inputClass} value={draft.author} placeholder="напр. Hillsong Ukraine…"
                 onChange={(e) => patch({ author: e.target.value })} />
+            </Field>
+          </div>
+          {/*
+            Розбори партій знімають до оригіналу, а не до перекладу, тож для
+            пошуку потрібні саме ці два поля — інакше знайдеться чужа версія.
+          */}
+          <div className="col-span-2">
+            <Field label="Оригінал пісні" hint="назва й виконавець першоджерела — за ними шукаються розбори">
+              <div className="grid grid-cols-2 gap-1.5">
+                <input className={inputClass} value={draft.originalTitle ?? ''}
+                  placeholder="House of Prayer"
+                  onChange={(e) => patch({ originalTitle: e.target.value })} />
+                <input className={inputClass} value={draft.originalArtist ?? ''}
+                  placeholder="Misty Edwards"
+                  onChange={(e) => patch({ originalArtist: e.target.value })} />
+              </div>
             </Field>
           </div>
           <Field label="Тональність" hint="у якій записані акорди">

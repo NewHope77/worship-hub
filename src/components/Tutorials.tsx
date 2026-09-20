@@ -5,6 +5,7 @@ import { useStore } from '../store'
 import { newId } from '../chordpro/parse'
 import {
   tutorialQuery, youtubeSearchUrl, originalQuery, looksLikeVideoLink, linkLabel,
+  searchTarget, needsOriginal, findOriginalQuery,
 } from '../tutorials'
 import { Button, instrumentKey } from './ui'
 
@@ -65,8 +66,33 @@ export default function Tutorials({ song, onSave }: { song: Song; onSave(next: S
 
   return (
     <div className="space-y-3">
+      {/*
+        Без оригіналу пошук веде на переклад, а розборів до перекладу не
+        буває — тому про це варто сказати просто в панелі.
+      */}
+      {needsOriginal(song) && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.08] px-3 py-2.5">
+          <div className="text-sm font-semibold text-[var(--accent)] mb-1">
+            Оригінал пісні не вказано
+          </div>
+          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed mb-2">
+            Розбори знімають до англомовного оригіналу. Знайди, як пісня
+            зветься в оригіналі, і впиши це в пісню — тоді пошук
+            наводитиметься точно.
+          </p>
+          <Button variant="chip" className="w-full !text-xs"
+            onClick={() => open(youtubeSearchUrl(findOriginalQuery(song)))}>
+            🔍 Знайти оригінал пісні
+          </Button>
+        </div>
+      )}
+
       <div>
-        <div className="text-xs font-medium text-[var(--text-muted)] mb-1">Оригінал пісні</div>
+        <div className="text-xs font-medium text-[var(--text-muted)] mb-1">
+          Шукаємо за: <span className="text-[var(--text)]">
+            {[searchTarget(song).artist, searchTarget(song).title].filter(Boolean).join(' — ')}
+          </span>
+        </div>
         <Button
           className="w-full !justify-between"
           onClick={() => open(song.youtubeUrl?.trim()

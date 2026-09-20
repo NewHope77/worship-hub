@@ -37,23 +37,67 @@ function isCyrillic(text: string): boolean {
   return /[Ѐ-ӿ]/.test(text)
 }
 
+/** Що саме шукаємо: оригінал пісні, якщо він відомий, інакше — як є */
+export type SongRef = Pick<Song, 'title' | 'author'> &
+  Partial<Pick<Song, 'originalTitle' | 'originalArtist'>>
+
+export interface SearchTarget {
+  title: string
+  artist: string
+  /** Чи шукаємо саме оригінал — за ним і термінологія англійська */
+  isOriginal: boolean
+}
+
+/**
+ * Розбори партій знімають до оригіналу, а переклад ніхто не розбирає.
+ * Тому шукаємо за оригінальною назвою й оригінальним виконавцем, щойно
+ * вони відомі; виконавець перекладу для пошуку не годиться — він приведе
+ * до зовсім іншого виконання.
+ */
+export function searchTarget(song: SongRef): SearchTarget {
+  const title = (song.originalTitle ?? '').trim()
+  const artist = (song.originalArtist ?? '').trim()
+  if (title) return { title: cleanTitle(title), artist, isOriginal: true }
+  return { title: cleanTitle(song.title), artist: song.author.trim(), isOriginal: false }
+}
+
+/** Чи варто підказати, що оригінал ще не вказано */
+export function needsOriginal(song: SongRef): boolean {
+  if ((song.originalTitle ?? '').trim()) return false
+  return isCyrillic(song.title) || isCyrillic(song.author)
+}
+
 /**
  * Запит для пошуку. Виконавець важливий: під однією назвою буває
- * кілька різних пісень, а розбір потрібен саме до вашої версії.
+ * кілька різних пісень, а розбір потрібен саме до тієї.
  */
-export function tutorialQuery(song: Pick<Song, 'title' | 'author'>, instrument: InstrumentId): string {
+export function tutorialQuery(song: SongRef, instrument: InstrumentId): string {
   const terms = TERMS[instrument]
-  const words = isCyrillic(`${song.title} ${song.author}`) ? terms.cyr : terms.lat
-  return [song.author.trim(), cleanTitle(song.title), words].filter(Boolean).join(' ')
+  const target = searchTarget(song)
+  // Оригінал — завжди англійською: саме так підписані розбори до нього
+  const words = target.isOriginal || !isCyrillic(`${target.title} ${target.artist}`)
+    ? terms.lat
+    : terms.cyr
+  return [target.artist, target.title, words].filter(Boolean).join(' ')
 }
 
 export function youtubeSearchUrl(query: string): string {
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`
 }
 
-/** Пошук оригіналу пісні — коли треба почути, як воно звучить */
-export function originalQuery(song: Pick<Song, 'title' | 'author'>): string {
-  return [song.author.trim(), cleanTitle(song.title)].filter(Boolean).join(' ')
+/** Пошук самої пісні — коли треба почути, як воно звучить */
+export function originalQuery(song: SongRef): string {
+  const target = searchTarget(song)
+  return [target.artist, target.title].filter(Boolean).join(' ')
+}
+
+/**
+ * Запит, яким шукають саме першоджерело перекладеної пісні —
+ * щоб було з чого переписати оригінальну назву.
+ */
+export function findOriginalQuery(song: SongRef): string {
+  return [song.author.trim(), song.title.trim(), 'оригинал english original version']
+    .filter(Boolean).join(' ')
 }
 
 /** Чи схоже на посилання, яке варто зберігати */
