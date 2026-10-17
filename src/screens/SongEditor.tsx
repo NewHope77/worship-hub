@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Section, SectionKind, Song } from '../types'
 import { SECTION_KINDS } from '../types'
 import { useStore } from '../store'
 import { newId, splitIntoSections, guessKind } from '../chordpro/parse'
 import { tidyRaw } from '../chordpro/tidy'
 import { guessOriginalArtist } from '../tutorials'
+import { detectSongKey, keyIsWrong } from '../chordpro/detectKey'
 import { keyOptions, isMinorKey } from '../chordpro/transpose'
 import { readSongFile } from '../import/files'
 import { saveSongFile, deleteSongFile } from '../storage/files'
@@ -76,8 +77,13 @@ export default function SongEditor({ song, onDone }: Props) {
 
   const applySections = (sections: Section[], fallbackTitle?: string, rawText?: string) => {
     if (sections.length === 0) throw new Error('Не вдалося знайти текст пісні у файлі.')
-    setDraft((d) => ({
+    setDraft((d) => {
+      // Тональність беремо з самих акордів: ставити її навмання означає
+      // збрехати показнику на екрані пісні й зламати вибір іншої
+      const detected = detectSongKey(sections.map((x) => x.body).join('\n'), rawText ?? '')
+      return {
       ...d,
+      originalKey: detected || d.originalKey,
       sections,
       arrangement: sections.map((s) => s.id),
       title: d.title.trim() || (fallbackTitle ?? '').trim(),
@@ -88,7 +94,8 @@ export default function SongEditor({ song, onDone }: Props) {
       // тоді не треба питати його в людини
       originalArtist: d.originalArtist
         || (rawText ? guessOriginalArtist(rawText, fallbackTitle ?? d.title) : ''),
-    }))
+      }
+    })
     setPasteOpen(false)
     setPasteText('')
   }
@@ -173,6 +180,11 @@ export default function SongEditor({ song, onDone }: Props) {
   }
 
   const minor = isMinorKey(draft.originalKey)
+  /** Що кажуть самі акорди — щоб звірити із записаним */
+  const detectedKey = useMemo(
+    () => detectSongKey(draft.sections.map((x) => x.body).join('\n'), draft.raw || ''),
+    [draft.sections, draft.raw],
+  )
   const rows = draft.sections.map((s) => ({ key: s.id, section: s }))
 
   return (
@@ -335,6 +347,20 @@ export default function SongEditor({ song, onDone }: Props) {
             </Field>
           </div>
           <Field label="Тональність чарту" hint="у якій записані акорди тут; щоб грати в іншій — вибери її на екрані пісні">
+            {/*
+              Якщо акорди кажуть інше, ніж записано, — показник на екрані
+              пісні брехатиме. Пропонуємо виправити, але вирішує людина:
+              паралельні тональності це питання смаку, а не помилка.
+            */}
+            {detectedKey && keyIsWrong(draft.originalKey, detectedKey) && (
+              <button
+                onClick={() => patch({ originalKey: detectedKey })}
+                className="w-full mb-1.5 text-left text-[11px] px-2.5 py-1.5 rounded-xl
+                           border border-amber-500/30 bg-amber-500/[0.08] text-[var(--accent)]"
+              >
+                За акордами це радше <b>{detectedKey}</b> — поставити?
+              </button>
+            )}
             <div className="flex gap-1.5">
               <select className={inputClass} value={draft.originalKey}
                 onChange={(e) => patch({ originalKey: e.target.value })}>
