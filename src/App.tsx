@@ -35,7 +35,7 @@ const TABS: { id: Tab; labelKey: 'nav.songs' | 'nav.setlists' | 'nav.me'; icon: 
 ]
 
 export default function App() {
-  const { me, ready, data, t } = useStore()
+  const { me, ready, data, upsertSetlist, t } = useStore()
   // Що було відкрито до оновлення сторінки — щоб жест «потягнути згори»
   // не починав усе заново
   const saved = useRef(recallRoute<Route>()).current
@@ -140,10 +140,30 @@ export default function App() {
       })
     }
 
+    /*
+     * Тональність служіння спільна для групи, тож міняти її з екрана пісні
+     * можна — але зміна йде в сам сет, щоб усі грали в одній.
+     */
+    const setSetlistTranspose = fromSetlist && at >= 0
+      ? (semitones: number) => {
+          upsertSetlist({
+            ...fromSetlist,
+            blocks: fromSetlist.blocks.map((b) => ({
+              ...b,
+              items: b.items.map((it) =>
+                it.id === route.itemId ? { ...it, transpose: semitones } : it),
+            })),
+            updatedAt: Date.now(),
+          })
+          replace({ ...route, setlistTranspose: semitones })
+        }
+      : undefined
+
     return (
       <SongView
         song={song}
         setlistTranspose={route.setlistTranspose}
+        onSetlistTranspose={setSetlistTranspose}
         setlistPosition={at >= 0 ? { at: at + 1, total: queue.length } : null}
         onPrevSong={at > 0 ? () => jump(at - 1) : undefined}
         onNextSong={at >= 0 && at < queue.length - 1 ? () => jump(at + 1) : undefined}

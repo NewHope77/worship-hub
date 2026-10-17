@@ -36,6 +36,8 @@ interface Props {
   song: Song
   /** Транспонування, задане сет-листом (перекриває особисте) */
   setlistTranspose?: number | null
+  /** Змінити тональність служіння — вона спільна, тож зміна для всіх */
+  onSetlistTranspose?(semitones: number): void
   /** Котра пісня зі скількох, коли відкрито із служіння */
   setlistPosition?: { at: number; total: number } | null
   onPrevSong?(): void
@@ -45,7 +47,7 @@ interface Props {
 }
 
 export default function SongView({
-  song, setlistTranspose = null, setlistPosition = null,
+  song, setlistTranspose = null, onSetlistTranspose, setlistPosition = null,
   onPrevSong, onNextSong, onBack, onEdit,
 }: Props) {
   const { prefs, setPrefs, personalFor, setPersonal, me, upsertSong, t } = useStore()
@@ -283,7 +285,12 @@ export default function SongView({
     transpose === 0 ? shown : transposeChord(shown, -transpose, song.originalKey)
 
   const shift = (d: number) => {
-    if (usingSetlistKey) return
+    if (usingSetlistKey) {
+      if (onSetlistTranspose) {
+        onSetlistTranspose(Math.max(-11, Math.min(11, (setlistTranspose ?? 0) + d)))
+      }
+      return
+    }
     // Рахуємо від актуального значення, щоб швидкі натискання не губились
     setPersonal(song.id, (cur) => ({
       transpose: Math.max(-11, Math.min(11, cur.transpose + d)),
@@ -495,7 +502,7 @@ export default function SongView({
           <div>
             <div className="text-xs font-medium text-[var(--text-muted)] mb-2">{t('view.key')}</div>
             <div className="flex items-center gap-2">
-              <Button onClick={() => shift(-1)} disabled={usingSetlistKey}
+              <Button onClick={() => shift(-1)} disabled={usingSetlistKey && !onSetlistTranspose}
                 className="w-12 text-lg font-bold" aria-label="Нижче на півтон">−</Button>
               <div className="flex-1 text-center">
                 {/*
@@ -505,11 +512,15 @@ export default function SongView({
                 */}
                 <select
                   value={currentKey}
-                  disabled={usingSetlistKey}
+                  disabled={usingSetlistKey && !onSetlistTranspose}
                   aria-label={t('view.key')}
-                  onChange={(e) => setPersonal(song.id, {
-                    transpose: semitonesBetween(song.originalKey, e.target.value),
-                  })}
+                  onChange={(e) => {
+                    const next = semitonesBetween(song.originalKey, e.target.value)
+                    // У служінні тональність спільна: міняємо її в сеті,
+                    // інакше решта групи лишиться в старій
+                    if (usingSetlistKey) onSetlistTranspose?.(next)
+                    else setPersonal(song.id, { transpose: next })
+                  }}
                   className="w-full text-center text-xl font-bold text-[var(--accent)] leading-none
                              bg-transparent outline-none cursor-pointer disabled:cursor-default
                              appearance-none"
@@ -519,10 +530,12 @@ export default function SongView({
                   ))}
                 </select>
                 <div className="text-[10px] text-[var(--text-faint)] mt-0.5">
-                  {usingSetlistKey ? 'задано сет-листом' : `оригінал ${song.originalKey}`}
+                  {usingSetlistKey
+                    ? (onSetlistTranspose ? 'тональність служіння — для всіх' : 'задано сет-листом')
+                    : `оригінал ${song.originalKey}`}
                 </div>
               </div>
-              <Button onClick={() => shift(1)} disabled={usingSetlistKey}
+              <Button onClick={() => shift(1)} disabled={usingSetlistKey && !onSetlistTranspose}
                 className="w-12 text-lg font-bold" aria-label="Вище на півтон">+</Button>
             </div>
             {!usingSetlistKey && transpose !== 0 && (
