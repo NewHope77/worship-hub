@@ -334,7 +334,7 @@ export default function SongEditor({ song, onDone }: Props) {
               </div>
             </Field>
           </div>
-          <Field label="Тональність" hint="у якій записані акорди">
+          <Field label="Тональність чарту" hint="у якій записані акорди тут; щоб грати в іншій — вибери її на екрані пісні">
             <div className="flex gap-1.5">
               <select className={inputClass} value={draft.originalKey}
                 onChange={(e) => patch({ originalKey: e.target.value })}>

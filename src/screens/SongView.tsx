@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Song, ViewMode } from '../types'
 import { useStore, effectiveView } from '../store'
 import { playsInstrument, needsChords } from '../types'
-import { transposeKey, semitonesBetween, transposeChord } from '../chordpro/transpose'
+import {
+  transposeKey, semitonesBetween, transposeChord, keyOptions, isMinorKey,
+} from '../chordpro/transpose'
 import SongBody from '../components/SongBody'
 import type { ChordSpot } from '../components/SongBody'
 import ChordPicker from '../components/ChordPicker'
@@ -496,7 +498,26 @@ export default function SongView({
               <Button onClick={() => shift(-1)} disabled={usingSetlistKey}
                 className="w-12 text-lg font-bold" aria-label="Нижче на півтон">−</Button>
               <div className="flex-1 text-center">
-                <div className="text-xl font-bold text-[var(--accent)] leading-none">{currentKey}</div>
+                {/*
+                  Вибір саме тієї тональності, у якій хочеш бачити пісню.
+                  Зсув рахується від оригіналу чарту, а не додається до
+                  попереднього — інакше обране й показане розходяться.
+                */}
+                <select
+                  value={currentKey}
+                  disabled={usingSetlistKey}
+                  aria-label={t('view.key')}
+                  onChange={(e) => setPersonal(song.id, {
+                    transpose: semitonesBetween(song.originalKey, e.target.value),
+                  })}
+                  className="w-full text-center text-xl font-bold text-[var(--accent)] leading-none
+                             bg-transparent outline-none cursor-pointer disabled:cursor-default
+                             appearance-none"
+                >
+                  {keyOptions(isMinorKey(song.originalKey)).map((k) => (
+                    <option key={k} value={k} className="bg-[var(--panel)] text-[var(--text)]">{k}</option>
+                  ))}
+                </select>
                 <div className="text-[10px] text-[var(--text-faint)] mt-0.5">
                   {usingSetlistKey ? 'задано сет-листом' : `оригінал ${song.originalKey}`}
                 </div>
