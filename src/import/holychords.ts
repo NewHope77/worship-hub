@@ -1,5 +1,6 @@
 import { mergeSuffixLines, isChordToken } from '../chordpro/fromPlainText'
 import { parseChord } from '../chordpro/transpose'
+import { alignHolychords } from './holychordsLayout'
 
 /**
  * Імпорт пісні за посиланням.
@@ -10,7 +11,10 @@ import { parseChord } from '../chordpro/transpose'
  */
 
 export interface LinkImport {
+  /** Акорди рядком над текстом — для показу «як в оригіналі» */
   text: string
+  /** Акорди вбудовані в текст над своїми буквами — для розібраного показу */
+  chordPro: string
   title: string
   author: string
   originalKey: string
@@ -91,8 +95,16 @@ export async function importFromLink(url: string): Promise<LinkImport> {
 
   const title = cleanTitle(heading.split('\n')[0] || pageTitle) || 'Без назви'
 
+  /*
+   * Акорди на сайті вирівняні на око під пропорційний шрифт, а не за
+   * кількістю символів — тож ставимо кожен над тією буквою, над якою він
+   * стоїть на екрані сайту (докладно — у holychordsLayout.ts).
+   */
+  const aligned = alignHolychords(mergeSuffixLines(block.textContent.replace(/\r\n?/g, '\n')))
+
   return {
-    text: mergeSuffixLines(block.textContent.replace(/\r\n?/g, '\n')),
+    text: aligned.raw,
+    chordPro: aligned.chordPro,
     title: artist && title.startsWith(artist) ? title.slice(artist.length).trim() : title,
     author: artist,
     originalKey: keyFromClass(block.className, block.textContent),

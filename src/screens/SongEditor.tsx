@@ -134,7 +134,9 @@ export default function SongEditor({ song, onDone }: Props) {
     setProgress({ stage: t('import.linkLoading'), percent: 40 })
     try {
       const found = await importFromLink(link)
-      applySections(splitIntoSections(found.text), found.title, found.text)
+      // Секції — з уже розставлених акордів: так кожен стоїть над своєю
+      // буквою, як на сайті; текст «як в оригіналі» — окремо
+      applySections(splitIntoSections(found.chordPro), found.title, found.text)
       setDraft((d) => ({
         ...d,
         title: d.title.trim() || found.title,
