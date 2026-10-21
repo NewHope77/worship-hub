@@ -159,15 +159,41 @@ function isLyricLine(line: string): boolean {
  * ставлять перед піснею: блок до першого порожнього рядка, у якому немає
  * жодного справжнього рядка тексту.
  */
+/**
+ * Заголовок секції: «Интро:», «Вступ», «Chorus:», «[Куплет 2]».
+ * Короткий рядок, що закінчується двокрапкою або стоїть у дужках.
+ */
+function isSectionHeading(line: string): boolean {
+  const t = line.trim()
+  if (!t || t.length > 30) return false
+  if (/^\[.+\]$/.test(t)) return true
+  return /\p{L}/u.test(t) && /:\s*$/.test(t)
+}
+
+/**
+ * Аплікатура: «x02210», «0 2 2 1 0 0», «Em7: 022030» — шість ладів підряд.
+ * Саме за ними й впізнається службова шапка, а не за кількістю літер.
+ */
+function hasFingering(line: string): boolean {
+  return /(?:^|[\s:])[0-9xX](?:\s?[0-9xX]){5}(?:\s|$)/.test(line)
+}
+
 function stripChordChart(lines: string[]): string[] {
   const firstBlank = lines.findIndex((l) => !l.trim())
   if (firstBlank <= 0) return lines
   const head = lines.slice(0, firstBlank)
+  /*
+   * Вступ виглядає майже як шапка — короткий заголовок і рядок акордів,
+   * без слів. Тому викидаємо блок лише тоді, коли в ньому є аплікатури,
+   * і ніколи — коли в ньому стоїть заголовок секції: «Интро: Em9 G2»
+   * це перші такти пісні, а не довідка про те, як брати акорди.
+   */
+  if (head.some(isSectionHeading)) return lines
   // Рахуємо літери в рядку загалом, а не поспіль: у справжньому тексті
   // слова короткі й розділені пробілами.
   const hasLyrics = head.some((l) => isLyricLine(l) && letterCount(l) >= 10)
   const hasChords = head.some((l) => tokensOf(l).some((t) => CHORD_TOKEN.test(t.text)))
-  if (hasChords && !hasLyrics) return lines.slice(firstBlank + 1)
+  if (hasChords && !hasLyrics && head.some(hasFingering)) return lines.slice(firstBlank + 1)
   return lines
 }
 

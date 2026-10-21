@@ -63,7 +63,7 @@ export function stripChords(body: string): string {
  * задаємо через (?!\p{L}) — після ключового слова не повинна йти буква.
  */
 const KIND_PATTERNS: [RegExp, SectionKind][] = [
-  [/^(intro|вступ|вступление)(?!\p{L})/iu, 'intro'],
+  [/^(intro|интро|інтро|вступ|вступление)(?!\p{L})/iu, 'intro'],
   [/^(pre-?chorus|пре-?приспів|предприпев)(?!\p{L})/iu, 'prechorus'],
   [/^(chorus|приспів|припев|refrain|рефрен)(?!\p{L})/iu, 'chorus'],
   [/^(bridge|міст|мост|бридж)(?!\p{L})/iu, 'bridge'],

@@ -1,4 +1,5 @@
-import { mergeSuffixLines } from '../chordpro/fromPlainText'
+import { mergeSuffixLines, isChordToken } from '../chordpro/fromPlainText'
+import { parseChord } from '../chordpro/transpose'
 
 /**
  * Імпорт пісні за посиланням.
@@ -22,10 +23,31 @@ export function isSupportedLink(url: string): boolean {
   return /^https?:\/\/(www\.)?holychords\.pro\/\d+/i.test(url.trim())
 }
 
-/** Тональність сайт тримає класом на блоці з піснею */
-function keyFromClass(className: string): string {
+/**
+ * Тональність сайт тримає класом на блоці з піснею — але тільки тоніку:
+ * мінорна пісня в Em позначена просто «E», і її приймали за мі мажор.
+ * Через це записана тональність розходилась з акордами в тексті.
+ *
+ * Мажор чи мінор видно з самих акордів: якщо на тоніці стоїть мінорний
+ * акорд (Em, Em7, Em9), пісня мінорна.
+ */
+function keyFromClass(className: string, text: string): string {
   const candidate = className.trim().split(/\s+/).find((c) => /^[A-H][b#]?m?$/.test(c))
-  return candidate ?? 'C'
+  if (!candidate) return 'C'
+  if (candidate.endsWith('m')) return candidate
+
+  // Рахуємо лише справжні акорди: англійське «Every» теж починається з E,
+  // але мажорною тонікою від цього не стає
+  let minor = 0
+  let major = 0
+  for (const token of text.split(/\s+/)) {
+    if (!isChordToken(token)) continue
+    const chord = parseChord(token)
+    if (!chord || chord.root !== candidate) continue
+    if (/^m(?!aj)/.test(chord.suffix)) minor++
+    else major++
+  }
+  return minor > major ? `${candidate}m` : candidate
 }
 
 function cleanTitle(raw: string): string {
@@ -73,7 +95,7 @@ export async function importFromLink(url: string): Promise<LinkImport> {
     text: mergeSuffixLines(block.textContent.replace(/\r\n?/g, '\n')),
     title: artist && title.startsWith(artist) ? title.slice(artist.length).trim() : title,
     author: artist,
-    originalKey: keyFromClass(block.className),
+    originalKey: keyFromClass(block.className, block.textContent),
     source: clean,
   }
 }
