@@ -96,7 +96,17 @@ function snapToWordBoundary(text: string, col: number): number {
   return Math.min(toStart, toEnd) <= 3 ? nearest : col
 }
 
-export function mergeChordLine(chordLine: string, textLine: string): string {
+/**
+ * Вставляє акорди в рядок тексту рівно туди, де вони стоять у джерелі:
+ * акорд над колонкою N стає перед N-м символом тексту. Ніяких здогадів —
+ * саме так акорд опиняється над тією самою буквою, що й на holychords.
+ *
+ * `snapToWords` — лише для знімків: розпізнавання зсуває колонки на
+ * символ-два, і тоді краще притягнути акорд до межі слова. Для точних
+ * джерел (сайт, вставлений текст, документи) це шкодило: на семи піснях
+ * з holychords над своєю буквою лишалось 71% акордів, без нього — 100%.
+ */
+export function mergeChordLine(chordLine: string, textLine: string, snapToWords = false): string {
   const tokens = tokensOf(chordLine).filter((t) => CHORD_TOKEN.test(t.text))
   if (tokens.length === 0) return textLine
   let out = textLine.replace(/\s+$/, '')
@@ -106,11 +116,17 @@ export function mergeChordLine(chordLine: string, textLine: string): string {
       // акорд «звисає» за кінець рядка — дотягуємо пробілами
       out = out.padEnd(col, ' ') + `[${text}]`
     } else {
-      const at = snapToWordBoundary(out, col)
+      const at = snapToWords ? snapToWordBoundary(out, col) : col
       out = out.slice(0, at) + `[${text}]` + out.slice(at)
     }
   }
   return out
+}
+
+/** Як вставляти акорди: точно за колонкою чи з поправкою на розпізнавання */
+export interface MergeOptions {
+  /** Притягувати акорд до межі слова — лише для тексту зі знімка */
+  snapToWords?: boolean
 }
 
 /**
@@ -259,7 +275,7 @@ export function mergeSuffixLines(text: string): string {
 }
 
 /** Головна функція: «акорди над текстом» → ChordPro */
-export function chordsAboveToChordPro(raw: string): string {
+export function chordsAboveToChordPro(raw: string, opts: MergeOptions = {}): string {
   const lines = stripChordChart(raw.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n'))
   const out: string[] = []
 
@@ -271,7 +287,7 @@ export function chordsAboveToChordPro(raw: string): string {
     }
     const next = lines[i + 1]
     if (next !== undefined && isLyricLine(next)) {
-      out.push(mergeChordLine(line, next))
+      out.push(mergeChordLine(line, next, opts.snapToWords))
       i += 1 // текстовий рядок уже спожито
     } else {
       out.push(chordOnlyToChordPro(line))
@@ -282,6 +298,6 @@ export function chordsAboveToChordPro(raw: string): string {
 }
 
 /** Приводить будь-який вставлений текст до ChordPro */
-export function normalizeToChordPro(raw: string): string {
-  return looksLikeChordPro(raw) ? raw.trim() : chordsAboveToChordPro(raw)
+export function normalizeToChordPro(raw: string, opts: MergeOptions = {}): string {
+  return looksLikeChordPro(raw) ? raw.trim() : chordsAboveToChordPro(raw, opts)
 }

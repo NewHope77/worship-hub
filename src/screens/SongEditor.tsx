@@ -106,7 +106,11 @@ export default function SongEditor({ song, onDone }: Props) {
     setProgress(null)
     try {
       const imported = await readSongFile(file, setProgress)
-      applySections(splitIntoSections(imported.text), imported.title, imported.text)
+      // Колонки зі знімка неточні — лише там акорд притягуємо до межі слова
+      applySections(
+        splitIntoSections(imported.text, { snapToWords: imported.kind === 'image' }),
+        imported.title, imported.text,
+      )
       // Оригінал лишаємо: інколи треба глянути саме його, з нотами й позначками
       setPendingFile(file)
       setDraft((d) => ({

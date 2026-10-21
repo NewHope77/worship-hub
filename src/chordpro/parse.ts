@@ -1,6 +1,7 @@
 import type { Section, SectionKind } from '../types'
 import { isChord } from './transpose'
 import { normalizeToChordPro } from './fromPlainText'
+import type { MergeOptions } from './fromPlainText'
 import { tidyRaw } from './tidy'
 
 /** Одна пара «акорд + текст під ним» */
@@ -104,12 +105,12 @@ export function newId(prefix = 'id'): string {
  * Вставили пісню одним шматком з Telegram/нотаток — ріжемо на секції.
  * Спершу за явними заголовками, інакше за порожніми рядками.
  */
-export function splitIntoSections(input: string): Section[] {
+export function splitIntoSections(input: string, opts: MergeOptions = {}): Section[] {
   // Текст міг бути вставлений у форматі «акорди окремим рядком над словами» —
   // спершу приводимо його до ChordPro, і тільки потім ріжемо на секції.
   // Перед тим прибираємо службові рядки й акорди, що звисають за край:
   // інакше вони тягнуть за собою порожнечу в усі режими показу.
-  const raw = normalizeToChordPro(tidyRaw(input))
+  const raw = normalizeToChordPro(tidyRaw(input), opts)
   const lines = raw.split('\n')
   const sections: Section[] = []
   let current: { label: string; lines: string[] } | null = null

@@ -113,7 +113,7 @@ export default function BulkImport({ onDone }: { onDone(): void }) {
           const imported = await parseFile(row.file, (p) =>
             setProgress(`${row.file.name}: ${p.stage}`))
           const raw = tidyRaw(imported.text)
-          const sections = splitIntoSections(raw)
+          const sections = splitIntoSections(raw, { snapToWords: imported.kind === 'image' })
           if (!sections.length) throw new Error('у файлі не знайшлося тексту пісні')
 
           const song: Song = {

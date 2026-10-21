@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import type { ReactNode } from 'react'
 import type { Section, ViewMode } from '../types'
 import { SECTION_KINDS } from '../types'
 import { parseBody, lineHasChords } from '../chordpro/parse'
@@ -12,6 +13,17 @@ export interface ChordSpot {
   /** Позиція символу в тексті — потрібна, щоб вставити акорд саме сюди */
   textPos: number
   chord: string
+}
+
+/** Шматок рядка: частина слова (з акордом чи без) або пробіл між словами */
+interface Atom {
+  space: boolean
+  text: string
+  chord: string | null
+  /** Порядковий номер акорду в рядку; -1 — коли акорду немає */
+  chordNo: number
+  /** Позиція в тексті рядка — щоб вставити акорд саме сюди */
+  pos: number
 }
 
 interface Props {
@@ -88,46 +100,90 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
           )
         }
 
-        // Рахуємо, скільки акордів і символів тексту вже пройшли — за цим
-        // потім знаходимо саме той акорд, по якому тицьнули
+        /*
+         * Рядок ділимо на слова. Акорд тепер стоїть рівно над тією буквою,
+         * що в джерелі, — часто посеред слова. А на вузькому екрані телефона
+         * браузер дозволяє собі розрив прямо біля шматка з акордом, і слово
+         * рвалось навпіл: «Сла» на одному рядку, «ва» з акордом — на іншому.
+         * Тому частини одного слова тримаються разом, а переноситься рядок
+         * лише на пробілах — і акорд їде на новий рядок разом зі своїм складом.
+         */
+        const atoms: Atom[] = []
         let chordNo = -1
-        let textOffset = 0
+        let offset = 0
+        for (const t of line) {
+          if (t.chord) chordNo += 1
+          const no = t.chord ? chordNo : -1
+          const parts = t.text.split(/(\s+)/).filter((part) => part !== '')
+          // Акорд без тексту під ним — звисає в кінці або стоїть над пробілом
+          if (parts.length === 0 || (t.chord && /^\s/.test(parts[0]))) {
+            atoms.push({ space: false, text: '', chord: t.chord, chordNo: no, pos: offset })
+          }
+          parts.forEach((part, k) => {
+            const space = /^\s+$/.test(part)
+            const first = k === 0 && !space
+            atoms.push({
+              space, text: part,
+              chord: first ? t.chord : null,
+              chordNo: first ? no : -1,
+              pos: offset,
+            })
+            offset += part.length
+          })
+        }
+
+        const pickAt = (a: Atom) => (editing && onPickChord && sectionId
+          ? () => onPickChord({
+              sectionId, line: i, index: a.chordNo, textPos: a.pos, chord: a.chord ?? '',
+            })
+          : undefined)
+
+        const piece = (a: Atom, key: string) => {
+          if (!showChords || !a.chord) {
+            return (
+              <span key={key} onClick={pickAt(a)}
+                className={`chord-slot--plain${editing ? ' editable-text' : ''}`}>
+                {a.text}
+              </span>
+            )
+          }
+          return (
+            <span key={key} className="chord-slot">
+              <span className={`chord${editing ? ' editable-chord' : ''}`} onClick={pickAt(a)}>
+                {transposeChord(a.chord, transpose, targetKey)}
+              </span>
+              <span onClick={pickAt(a)} className={editing ? 'editable-text' : undefined}>{a.text}</span>
+            </span>
+          )
+        }
+
+        const out: ReactNode[] = []
+        let word: Atom[] = []
+        const flush = () => {
+          if (!word.length) return
+          const w = word
+          out.push(
+            <span key={`w${out.length}`} className="chord-word">
+              {w.map((a, k) => piece(a, `p${k}`))}
+            </span>,
+          )
+          word = []
+        }
+        for (const a of atoms) {
+          if (!a.space) { word.push(a); continue }
+          flush()
+          out.push(
+            <span key={`s${out.length}`} onClick={pickAt(a)}
+              className={`chord-space${editing ? ' editable-text' : ''}`}>
+              {a.text}
+            </span>,
+          )
+        }
+        flush()
 
         return (
           <div key={i} className="whitespace-pre-wrap">
-            {line.map((t, j) => {
-              const posHere = textOffset
-              textOffset += t.text.length
-              if (t.chord) chordNo += 1
-              const myChordNo = chordNo
-
-              const pick = editing && onPickChord && sectionId
-                ? () => onPickChord({
-                    sectionId, line: i,
-                    index: t.chord ? myChordNo : -1,
-                    textPos: posHere,
-                    chord: t.chord ?? '',
-                  })
-                : undefined
-
-              // Без акорда — звичайний текст, щоб довгі фрази нормально переносились
-              if (!showChords || !t.chord) {
-                return (
-                  <span key={j} onClick={pick}
-                    className={`chord-slot--plain${editing ? ' editable-text' : ''}`}>
-                    {t.text}
-                  </span>
-                )
-              }
-              return (
-                <span key={j} className="chord-slot">
-                  <span className={`chord${editing ? ' editable-chord' : ''}`} onClick={pick}>
-                    {transposeChord(t.chord, transpose, targetKey)}
-                  </span>
-                  <span onClick={pick} className={editing ? 'editable-text' : undefined}>{t.text}</span>
-                </span>
-              )
-            })}
+            {out}
           </div>
         )
       })}
