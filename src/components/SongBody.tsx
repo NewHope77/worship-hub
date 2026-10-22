@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
 import type { Section, ViewMode } from '../types'
 import { SECTION_KINDS } from '../types'
@@ -119,19 +119,11 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
           if (parts.length === 0) {
             atoms.push({ space: false, text: '', chord: t.chord, chordNo: no, pos: offset })
           }
-          /*
-           * Акорд над пробілом між словами належить наступному слову: на
-           * holychords він починається в проміжку й лягає саме на це слово,
-           * а зсув на ширину пробілу оком не помітний. Над самим пробілом
-           * колонка акорду розсувала б слова широкою діркою («всю      благодать»).
-           * Довга пауза з кількох пробілів — навмисна, там акорд і лишається.
-           */
-          const carrier = t.chord && parts.length > 1 && /^\s{1,2}$/.test(parts[0]) ? 1 : 0
           parts.forEach((part, k) => {
             atoms.push({
               space: /^\s+$/.test(part), text: part,
-              chord: k === carrier ? t.chord : null,
-              chordNo: k === carrier ? no : -1,
+              chord: k === 0 ? t.chord : null,
+              chordNo: k === 0 ? no : -1,
               pos: offset,
             })
             offset += part.length
@@ -182,9 +174,15 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
           word = []
         }
         for (const a of atoms) {
+          if (a.space && showChords && a.chord) {
+            // Акорд над пробілом стоїть над самим пробілом, як на holychords,
+            // а переноситься разом з наступним словом — йому він і належить
+            flush()
+            word.push(a)
+            continue
+          }
           if (!a.space) { word.push(a); continue }
           flush()
-          if (showChords && a.chord) { out.push(piece(a, `s${out.length}`)); continue }
           out.push(
             <span key={`s${out.length}`} onClick={pickAt(a)}
               className={`chord-space${editing ? ' editable-text' : ''}`}>
@@ -195,7 +193,7 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
         flush()
 
         return (
-          <div key={i} className="whitespace-pre-wrap">
+          <div key={i} className="whitespace-pre-wrap lyric-line">
             {out}
           </div>
         )
@@ -204,9 +202,110 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
   )
 }
 
+/** Найменший просвіт між сусідніми акордами — частка кегля акорду */
+const CHORD_GAP = 0.5
+
+/**
+ * Розсуває акорди одного рядка пісні. Повертає false, коли якесь слово
+ * довелося перенести на новий рядок: тоді все, що після нього, лягло
+ * інакше, і рядок треба пройти ще раз.
+ */
+function spreadLine(row: Element, slots: HTMLElement[], gap: number): boolean {
+  for (const slot of slots) {
+    slot.style.marginLeft = ''
+    ;(slot.firstElementChild as HTMLElement).style.left = ''
+  }
+  const edge = row.getBoundingClientRect().right
+  let prev: DOMRect | null = null
+  const sameRow = (r: DOMRect) => prev !== null && Math.abs(r.top - prev.top) < 2
+
+  for (const slot of slots) {
+    const chord = slot.firstElementChild as HTMLElement
+    const word = slot.closest('.chord-word') ?? slot
+    const canBreak = !word.classList.contains('chord-break')
+    let r = chord.getBoundingClientRect()
+
+    // Наліз би на попередній акорд — відсуваємо свій склад рівно настільки
+    if (prev && sameRow(r) && r.left < prev.right + gap) {
+      slot.style.marginLeft = `${prev.right + gap - r.left}px`
+      r = chord.getBoundingClientRect()
+      // Відсунуте слово не вмістилось і з'їхало нижче. Переносимо його
+      // явно: без відступу воно вмістилося б назад, і так по колу
+      if (!sameRow(r) && canBreak) {
+        word.classList.add('chord-break')
+        return false
+      }
+    }
+
+    // Акорд біля правого краю зсуваємо вліво, а якщо там тісно від
+    // попереднього — слово разом з акордом іде на новий рядок
+    if (r.right > edge + 0.5) {
+      const shift = r.right - edge
+      if (!prev || !sameRow(r) || r.left - shift >= prev.right + gap) {
+        chord.style.left = `${-shift}px`
+        r = chord.getBoundingClientRect()
+      } else if (canBreak) {
+        word.classList.add('chord-break')
+        return false
+      }
+    }
+    prev = r
+  }
+  return true
+}
+
+/*
+ * Як на holychords: акорд нависає над текстом і не розсуває слова, тож
+ * рядок читається суцільно. Текст розсувається лише там, де акорд інакше
+ * наліз би на попередній, а акорд не виходить за правий край екрана.
+ * Рахується після розкладки, бо ширину акордів і слів на конкретному
+ * телефоні знає тільки браузер.
+ */
+function spreadChords(root: HTMLElement) {
+  root.querySelectorAll('.chord-break').forEach((el) => el.classList.remove('chord-break'))
+  const slots = [...root.querySelectorAll<HTMLElement>('.chord-slot')]
+  if (!slots.length) return
+
+  const gap = parseFloat(getComputedStyle(slots[0].firstElementChild as HTMLElement).fontSize) * CHORD_GAP
+  const lines = new Map<Element, HTMLElement[]>()
+  for (const slot of slots) {
+    const row = slot.closest('.lyric-line')
+    if (!row) continue
+    const list = lines.get(row)
+    if (list) list.push(slot)
+    else lines.set(row, [slot])
+  }
+  // Кожен прохід або завершує рядок, або переносить ще одне слово,
+  // тож проходів не більше, ніж акордів у рядку
+  for (const [row, list] of lines) {
+    for (let pass = 0; pass <= list.length && !spreadLine(row, list, gap); pass++) { /* ще прохід */ }
+  }
+}
+
 export default function SongBody({
   sections, arrangement, view, transpose, targetKey, fontSize, columns, editing, onPickChord,
 }: Props) {
+  const root = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    if (root.current) spreadChords(root.current)
+  }, [sections, arrangement, view, transpose, targetKey, fontSize, columns, editing])
+
+  // Поворот телефона, інша ширина панелі, догружений шрифт — розкладка інша
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      spreadChords(el)
+    })
+    observer.observe(el)
+    void document.fonts?.ready.then(() => { if (root.current) spreadChords(root.current) })
+    return () => observer.disconnect()
+  }, [])
+
   const byId = useMemo(() => new Map(sections.map((s) => [s.id, s])), [sections])
   const order = arrangement.length ? arrangement : sections.map((s) => s.id)
 
@@ -224,7 +323,7 @@ export default function SongBody({
   }
 
   return (
-    <div style={{ fontSize }} className={`pb-8${columns === 2 ? ' two-columns' : ''}`}>
+    <div ref={root} style={{ fontSize }} className={`pb-8${columns === 2 ? ' two-columns' : ''}`}>
       {items.map(({ section, repeat }, i) => (
         <section key={`${section.id}_${i}`}>
           <SectionHeading section={section} repeat={repeat} />

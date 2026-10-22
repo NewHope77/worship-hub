@@ -157,20 +157,25 @@ body {
 .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
 
 /*
- * Рядок пісні. Кожен акорд разом зі своїм складом — окрема колонка, тому
- * акорд ніколи не наїжджає на сусідній: якщо він ширший за склад, колонка
- * розширюється і трохи розсуває текст.
+ * Рядок пісні. Над кожним складом з акордом лишається місце під акорд,
+ * а сам акорд нависає над текстом, як на holychords: ширина складу від
+ * нього не залежить, тож слова не розсуваються. Де два акорди налізли б
+ * один на одного, текст відсуває spreadChords (SongBody.tsx).
  */
 .chord-line { line-height: 1.4; }
 
 .chord-slot {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
+  display: inline-block;
+  position: relative;
   vertical-align: bottom;
   white-space: pre;
+  /* висота рядка акорду: 0.82em × 1.5 */
+  padding-top: 1.23em;
 }
 .chord-slot > .chord {
+  position: absolute;
+  top: 0;
+  left: 0;
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 0.82em;
@@ -178,12 +183,12 @@ body {
   line-height: 1.5;
   color: var(--accent);
   white-space: nowrap;
-  /*
-   * Гарантований просвіт, щоб два сусідні акорди не злипались. Більший
-   * зайвий: на коротких словах («на», «и») колонка акорду розсувала б
-   * текст дірками, яких на holychords немає.
-   */
-  padding-right: 0.5em;
+}
+
+/* Слово, якому забракло місця біля правого краю, — з нового рядка */
+.chord-break::before {
+  content: '\A';
+  white-space: pre;
 }
 
 /*
@@ -226,6 +231,8 @@ body {
 .chords-accent .chord {
   font-size: 1.05em;
 }
+/* місце під крупніший акорд: 1.05em × 1.5 */
+.chords-accent .chord-slot { padding-top: 1.575em; }
 .chords-accent .chord-slot > span:not(.chord),
 .chords-accent .chord-slot--plain {
   opacity: 0.45;

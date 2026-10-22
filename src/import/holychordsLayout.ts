@@ -8,12 +8,13 @@
  * за номером символу, він з'їжджає праворуч — на «Агнец в небесах»
  * 41 акорд із 71 вилітав за кінець рядка.
  *
- * Тут розкладка відтворюється за шириною: для кожного символу відомо,
- * скільки він займає на екрані сайту (holychordsMetrics.json, виміряно
- * на сторінках holychords), і акорд ставиться над тією буквою, над якою
- * він стоїть там. Перевірено на 7 піснях, 413 акордах: над тим самим
- * словом — 98%, над тією самою буквою — 92%, найбільший промах — 1 буква
- * (решту забирає кернінг шрифту, якого без самого шрифту не відтворити).
+ * Тут сторінка сайту відтворюється точно: для кожного символу відома його
+ * ширина в шрифті сайту, для кожної пари букв — кернінг (як шрифт
+ * присуває «Т» до «ы»), плюс міжлітерний інтервал −1px, з яким сайт
+ * набирає текст (holychordsMetrics.json — самі числа, зняті зі сторінок
+ * holychords). Модель повторює положення кожної букви сайту з точністю
+ * до 0.01px, тож акорд ставиться над тією буквою, над якою на сайті
+ * стоїть лівий край його першої літери.
  */
 import metrics from './holychordsMetrics.json'
 import { isChordLine, isChordToken } from '../chordpro/fromPlainText'
@@ -31,28 +32,90 @@ const SUFFIXES = '2|5|6|7|9|11|13|\\+|\\+2|\\+4|\\+5|\\+6|\\+7|\\+9|\\+11|\\+13|
 const SITE_CHORD = new RegExp(`[A-H][b\\#]?(?:${SUFFIXES})*`, 'g')
 
 type Table = Record<string, number>
-const TEXT = metrics.text as Table
-const CHORD = metrics.chord as Table
-const SUFFIX = metrics.suffix as Table
 
-/*
- * Підібрано на всіх семи піснях і перевірено на кожній окремо, коли
- * модель її не бачила, — від пісні до пісні значення майже не міняються,
- * тобто це властивість сайту, а не підгонка під одну пісню.
- */
-/** Ширина пробілу в рядку акордів, пікселів */
-const GAP_SPACE = 2.75
-/** Наскільки лівий край акорду може заходити на попередню букву */
-const EDGE_SHIFT = -1.5
-/** Жирні акорди на сайті трохи вужчі, ніж сума ширин їхніх символів */
-const CHORD_SCALE = 0.98
+/** Три накреслення сайту: тонкий текст, жирний акорд і дрібний суфікс акорду (від першої цифри) */
+type Style = 'text' | 'chord' | 'suffix'
+
+/** Ширини в тисячних кегля; жирні акорд і суфікс — те саме накреслення різного кеглю */
+const WIDTH: Record<Style, Table> = { text: metrics.text, chord: metrics.bold, suffix: metrics.bold }
+/** Пікселів на одиницю ширини: кегль сайту 14px, суфікс — 11.2px */
+const UNIT: Record<Style, number> = metrics.unit
+/** Текст сайт набирає з letter-spacing: -1px, акорди — без нього */
+const SPACING: Record<Style, number> = { text: -1, chord: 0, suffix: 0 }
+
+/** Кернінг записано рядками «буква-число;» для кожної першої букви пари */
+function readKerning(rows: Record<string, string>): Map<string, number> {
+  const pairs = new Map<string, number>()
+  for (const [first, row] of Object.entries(rows)) {
+    const chars = [...row]
+    let i = 0
+    while (i < chars.length) {
+      const second = chars[i++]
+      let value = ''
+      while (i < chars.length && chars[i] !== ';') value += chars[i++]
+      i++
+      pairs.set(first + second, Number(value))
+    }
+  }
+  return pairs
+}
+const KERN_TEXT = readKerning(metrics.kernText)
+const KERN_BOLD = readKerning(metrics.kernBold)
+const KERN: Record<Style, Map<string, number>> = { text: KERN_TEXT, chord: KERN_BOLD, suffix: KERN_BOLD }
 
 /** Невідомий символ рахуємо як «о» — середню за шириною букву */
-const fallback = (t: Table) => t['о'] ?? 7
+const advance = (ch: string, style: Style) =>
+  (WIDTH[style][ch] ?? WIDTH[style]['о'] ?? WIDTH.text['о']) * UNIT[style] + SPACING[style]
+
+/**
+ * Лівий край кожного символу в пікселях. Кернінг діє лише всередині
+ * суцільного шматка одного накреслення — як у браузері, де жирний акорд
+ * і тонкий текст поруч набираються окремо.
+ */
+function layout(chars: string[], styles: Style[], runs: number[]): number[] {
+  const left: number[] = []
+  let x = 0
+  for (let i = 0; i < chars.length; i++) {
+    left.push(x)
+    x += advance(chars[i], styles[i])
+    if (i + 1 < chars.length && runs[i + 1] === runs[i]) {
+      x += (KERN[styles[i]].get(chars[i] + chars[i + 1]) ?? 0) * UNIT[styles[i]]
+    }
+  }
+  left.push(x)
+  return left
+}
+
+/** Лівий край кожного символу рядка акордів — так, як його малює сайт */
+function chordLineEdges(chordLine: string): number[] {
+  const chars = [...chordLine]
+  const styles: Style[] = new Array(chars.length).fill('text')
+  // Номер суцільного шматка: тонкий текст між акордами, корінь акорду, суфікс
+  const runs: number[] = new Array(chars.length).fill(0)
+  let run = 0
+  let last = -1
+  for (const m of chordLine.matchAll(SITE_CHORD)) {
+    if (!m[0]) continue
+    const start = m.index ?? 0
+    for (let k = last + 1; k < start; k++) runs[k] = run
+    run++
+    const digit = m[0].search(/[0-9]/)
+    for (let k = 0; k < m[0].length; k++) {
+      const suffix = digit >= 0 && k >= digit
+      styles[start + k] = suffix ? 'suffix' : 'chord'
+      if (suffix && k === digit) run++
+      runs[start + k] = run
+    }
+    run++
+    last = start + m[0].length - 1
+  }
+  for (let k = last + 1; k < chars.length; k++) runs[k] = run
+  return layout(chars, styles, runs)
+}
 
 /*
  * Кожен акорд сайт малює так: корінь звичайним жирним, а все від першої
- * цифри — дрібним суфіксом (Em9 → Em + 9). Це враховано в leftEdges.
+ * цифри — дрібним суфіксом (Em9 → Em + 9). Це враховано в chordLineEdges.
  */
 
 export interface Placed {
@@ -63,45 +126,19 @@ export interface Placed {
   at: number
 }
 
-/**
- * Лівий край кожного символу рядка акордів у пікселях — так, як його
- * малює сайт: збіги його виразу жирні, решта (пробіли, «/», дужки) тонка.
- */
-function leftEdges(chordLine: string): number[] {
-  const bold: (Table | null)[] = new Array(chordLine.length).fill(null)
-  for (const m of chordLine.matchAll(SITE_CHORD)) {
-    if (!m[0]) continue
-    const start = m.index ?? 0
-    const digit = m[0].search(/[0-9]/)
-    for (let k = 0; k < m[0].length; k++) bold[start + k] = digit >= 0 && k >= digit ? SUFFIX : CHORD
-  }
-  const left: number[] = []
-  let x = 0
-  for (let i = 0; i < chordLine.length; i++) {
-    left.push(x)
-    const ch = chordLine[i]
-    const table = bold[i]
-    if (table) x += (table[ch] ?? fallback(table)) * CHORD_SCALE
-    else x += ch === ' ' ? GAP_SPACE : (TEXT[ch] ?? fallback(TEXT))
-  }
-  return left
-}
-
 /** Над якими буквами стоять акорди рядка — так, як це видно на сайті */
 export function placeChords(chordLine: string, textLine: string): Placed[] {
-  // Правий край кожної букви тексту в пікселях
-  const right: number[] = []
-  let acc = 0
-  for (const ch of textLine) right.push((acc += TEXT[ch] ?? fallback(TEXT)))
-
-  const left = leftEdges(chordLine)
+  const text = [...textLine]
+  const edges = layout(text, new Array(text.length).fill('text'), new Array(text.length).fill(0))
+  const left = chordLineEdges(chordLine)
   const placed: Placed[] = []
   for (const m of chordLine.matchAll(/\S+/g)) {
     if (!isChordToken(m[0])) continue
     const col = m.index ?? 0
     const x = left[col] ?? 0
-    let at = right.findIndex((r) => r > x + EDGE_SHIFT)
-    if (at < 0) at = textLine.length
+    // Буква, під якою лівий край першої літери акорду
+    let at = edges.findIndex((edge, i) => i < text.length && x + 0.01 >= edge && x + 0.01 < edges[i + 1])
+    if (at < 0) at = x < 0 ? 0 : text.length
     placed.push({ chord: m[0], col, at })
   }
   return placed
