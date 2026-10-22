@@ -31,9 +31,21 @@ function tokensOf(line: string): { text: string; col: number }[] {
   return out
 }
 
+/**
+ * Прикраси біля акорду, які автори ставлять для себе: крапка чи кома після
+ * («C#.», «G.»), дужки навколо («(Am)» — за бажанням). Сам акорд — те, що
+ * всередині: саме його треба показувати й транспонувати.
+ */
+export function chordName(token: string): string {
+  const inner = token.replace(/^\((.*)\)$/, '$1').replace(/[.,]+$/, '')
+    // Знак альтерації перед басом, як його видає частина PDF: Go7/bE → Go7/Eb
+    .replace(/\/([b#])([A-H])$/, '/$2$1')
+  return CHORD_TOKEN.test(inner) ? inner : token
+}
+
 /** Чи окремий токен є акордом */
 export function isChordToken(token: string): boolean {
-  return CHORD_TOKEN.test(token)
+  return CHORD_TOKEN.test(chordName(token))
 }
 
 /** Рядок складається лише з акордів (і службових позначок) */
@@ -42,10 +54,10 @@ export function isChordLine(line: string): boolean {
   if (/[Ѐ-ӿ]/.test(line)) return false // кирилиця — це текст, не акорди
   const tokens = tokensOf(line)
   if (tokens.length === 0) return false
-  const chords = tokens.filter((t) => CHORD_TOKEN.test(t.text))
+  const chords = tokens.filter((t) => isChordToken(t.text))
   if (chords.length === 0) return false
   return tokens.every(
-    (t) => CHORD_TOKEN.test(t.text) || SLASH_BASS.test(t.text) || SERVICE_TOKEN.test(t.text),
+    (t) => isChordToken(t.text) || SLASH_BASS.test(t.text) || SERVICE_TOKEN.test(t.text),
   )
 }
 
@@ -55,8 +67,9 @@ export function isChordLine(line: string): boolean {
  * в англійському тексті цілком можуть бути звичайними словами.
  */
 export function isUnambiguousChord(token: string): boolean {
-  if (!CHORD_TOKEN.test(token) && !SLASH_BASS.test(token)) return false
-  return /[0-9/]/.test(token) || /^[A-H][b#]/.test(token)
+  if (!isChordToken(token) && !SLASH_BASS.test(token)) return false
+  const name = chordName(token)
+  return /[0-9/]/.test(name) || /^[A-H][b#]/.test(name)
 }
 
 /** Чи токен є відірваним басом («/E») — його теж підсвічуємо як акорд */
@@ -70,63 +83,26 @@ export function looksLikeChordPro(text: string): boolean {
 }
 
 /**
- * Вставляє акорди з `chordLine` у `textLine` за колонками.
- * Вставка йде з кінця, щоб позиції попередніх акордів не зсувались.
- */
-const WORD_CHAR = /[\p{L}\p{N}]/u
-
-/**
- * Підтягує акорд до межі слова, якщо він упав усередину.
- * Координати з PDF точні, а от після розпізнавання знімка зсуваються
- * на символ-два — і акорд опиняється посеред слова.
- */
-function snapToWordBoundary(text: string, col: number): number {
-  if (col <= 0 || col >= text.length) return col
-  if (!WORD_CHAR.test(text[col - 1]) || !WORD_CHAR.test(text[col])) return col
-
-  let start = col
-  while (start > 0 && WORD_CHAR.test(text[start - 1])) start -= 1
-  let end = col
-  while (end < text.length && WORD_CHAR.test(text[end])) end += 1
-
-  const toStart = col - start
-  const toEnd = end - col
-  const nearest = toStart <= toEnd ? start : end
-  // Далеко від краю — значить акорд справді береться на цьому складі
-  return Math.min(toStart, toEnd) <= 3 ? nearest : col
-}
-
-/**
  * Вставляє акорди в рядок тексту рівно туди, де вони стоять у джерелі:
  * акорд над колонкою N стає перед N-м символом тексту. Ніяких здогадів —
- * саме так акорд опиняється над тією самою буквою, що й на holychords.
- *
- * `snapToWords` — лише для знімків: розпізнавання зсуває колонки на
- * символ-два, і тоді краще притягнути акорд до межі слова. Для точних
- * джерел (сайт, вставлений текст, документи) це шкодило: на семи піснях
- * з holychords над своєю буквою лишалось 71% акордів, без нього — 100%.
+ * саме так акорд опиняється над тією самою буквою, що й у моноширинному
+ * чарті. Файли, що знають, де що стоїть на сторінці (PDF, Word, знімок),
+ * сюди не йдуть — їх розкладає visualLayout.ts.
  */
-export function mergeChordLine(chordLine: string, textLine: string, snapToWords = false): string {
-  const tokens = tokensOf(chordLine).filter((t) => CHORD_TOKEN.test(t.text))
+export function mergeChordLine(chordLine: string, textLine: string): string {
+  const tokens = tokensOf(chordLine).filter((t) => isChordToken(t.text))
   if (tokens.length === 0) return textLine
   let out = textLine.replace(/\s+$/, '')
   for (let i = tokens.length - 1; i >= 0; i--) {
     const { text, col } = tokens[i]
     if (col >= out.length) {
       // акорд «звисає» за кінець рядка — дотягуємо пробілами
-      out = out.padEnd(col, ' ') + `[${text}]`
+      out = out.padEnd(col, ' ') + `[${chordName(text)}]`
     } else {
-      const at = snapToWords ? snapToWordBoundary(out, col) : col
-      out = out.slice(0, at) + `[${text}]` + out.slice(at)
+      out = out.slice(0, col) + `[${chordName(text)}]` + out.slice(col)
     }
   }
   return out
-}
-
-/** Як вставляти акорди: точно за колонкою чи з поправкою на розпізнавання */
-export interface MergeOptions {
-  /** Притягувати акорд до межі слова — лише для тексту зі знімка */
-  snapToWords?: boolean
 }
 
 /**
@@ -137,10 +113,10 @@ export interface MergeOptions {
 function inlineChordsToChordPro(line: string): string {
   // Спершу однозначні акорди — їх можна брати навіть без подвійного пробілу
   const withObvious = line.replace(/(^|\s)([^\s]+)(?=\s|$)/g, (whole, gap: string, token: string) =>
-    isUnambiguousChord(token) ? `${gap}[${token}]` : whole,
+    isUnambiguousChord(token) ? `${gap}[${chordName(token)}]` : whole,
   )
   return withObvious.replace(/(^|\s{2,})([^\s[\]]+)(?=\s{2,}|$)/g, (whole, gap: string, token: string) =>
-    CHORD_TOKEN.test(token) || SLASH_BASS.test(token) ? `${gap}[${token}]` : whole,
+    isChordToken(token) || SLASH_BASS.test(token) ? `${gap}[${chordName(token)}]` : whole,
   )
 }
 
@@ -148,16 +124,16 @@ function inlineChordsToChordPro(line: string): string {
 function isMixedLine(line: string): boolean {
   if (isChordLine(line) || !line.trim()) return false
   const tokens = tokensOf(line)
-  const chords = tokens.filter((t) => CHORD_TOKEN.test(t.text))
+  const chords = tokens.filter((t) => isChordToken(t.text))
   if (chords.length === 0) return false
-  const words = tokens.filter((t) => !CHORD_TOKEN.test(t.text) && /[\p{L}]{2,}/u.test(t.text))
+  const words = tokens.filter((t) => !isChordToken(t.text) && /[\p{L}]{2,}/u.test(t.text))
   return words.length > 0 && /\s{2,}/.test(line.trim())
 }
 
 /** Рядок акордів без тексту під ним — програш, вступ тощо */
 function chordOnlyToChordPro(line: string): string {
   return tokensOf(line)
-    .map((t) => (CHORD_TOKEN.test(t.text) ? `[${t.text}]` : t.text))
+    .map((t) => (isChordToken(t.text) ? `[${chordName(t.text)}]` : t.text))
     .join(' ')
 }
 
@@ -208,7 +184,7 @@ function stripChordChart(lines: string[]): string[] {
   // Рахуємо літери в рядку загалом, а не поспіль: у справжньому тексті
   // слова короткі й розділені пробілами.
   const hasLyrics = head.some((l) => isLyricLine(l) && letterCount(l) >= 10)
-  const hasChords = head.some((l) => tokensOf(l).some((t) => CHORD_TOKEN.test(t.text)))
+  const hasChords = head.some((l) => tokensOf(l).some((t) => isChordToken(t.text)))
   if (hasChords && !hasLyrics && head.some(hasFingering)) return lines.slice(firstBlank + 1)
   return lines
 }
@@ -275,7 +251,7 @@ export function mergeSuffixLines(text: string): string {
 }
 
 /** Головна функція: «акорди над текстом» → ChordPro */
-export function chordsAboveToChordPro(raw: string, opts: MergeOptions = {}): string {
+export function chordsAboveToChordPro(raw: string): string {
   const lines = stripChordChart(raw.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n'))
   const out: string[] = []
 
@@ -287,7 +263,7 @@ export function chordsAboveToChordPro(raw: string, opts: MergeOptions = {}): str
     }
     const next = lines[i + 1]
     if (next !== undefined && isLyricLine(next)) {
-      out.push(mergeChordLine(line, next, opts.snapToWords))
+      out.push(mergeChordLine(line, next))
       i += 1 // текстовий рядок уже спожито
     } else {
       out.push(chordOnlyToChordPro(line))
@@ -298,6 +274,6 @@ export function chordsAboveToChordPro(raw: string, opts: MergeOptions = {}): str
 }
 
 /** Приводить будь-який вставлений текст до ChordPro */
-export function normalizeToChordPro(raw: string, opts: MergeOptions = {}): string {
-  return looksLikeChordPro(raw) ? raw.trim() : chordsAboveToChordPro(raw, opts)
+export function normalizeToChordPro(raw: string): string {
+  return looksLikeChordPro(raw) ? raw.trim() : chordsAboveToChordPro(raw)
 }

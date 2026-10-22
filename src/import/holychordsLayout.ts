@@ -17,7 +17,9 @@
  * стоїть лівий край його першої літери.
  */
 import metrics from './holychordsMetrics.json'
-import { isChordLine, isChordToken } from '../chordpro/fromPlainText'
+import { chordName, isChordLine, isChordToken } from '../chordpro/fromPlainText'
+import { chordsOnlyToChordPro, isLyric, toChordPro, toMonospaceLine } from './visualLayout'
+import type { Placed as PlacedChord } from './visualLayout'
 
 /*
  * Саме цим виразом holychords знаходить акорди в рядку й робить їх жирними
@@ -118,12 +120,9 @@ function chordLineEdges(chordLine: string): number[] {
  * цифри — дрібним суфіксом (Em9 → Em + 9). Це враховано в chordLineEdges.
  */
 
-export interface Placed {
-  chord: string
+export interface Placed extends PlacedChord {
   /** Колонка акорду в рядку акордів джерела */
   col: number
-  /** Буква тексту, над якою акорд стоїть на сайті; довжина тексту — після нього */
-  at: number
 }
 
 /** Над якими буквами стоять акорди рядка — так, як це видно на сайті */
@@ -139,41 +138,9 @@ export function placeChords(chordLine: string, textLine: string): Placed[] {
     // Буква, під якою лівий край першої літери акорду
     let at = edges.findIndex((edge, i) => i < text.length && x + 0.01 >= edge && x + 0.01 < edges[i + 1])
     if (at < 0) at = x < 0 ? 0 : text.length
-    placed.push({ chord: m[0], col, at })
+    placed.push({ chord: chordName(m[0]), col, at })
   }
   return placed
-}
-
-/** Рядок тексту з акордами в ChordPro: [Em]Слава — акорд перед своєю буквою */
-function toChordPro(textLine: string, placed: Placed[]): string {
-  let out = textLine.replace(/\s+$/, '')
-  for (let i = placed.length - 1; i >= 0; i--) {
-    const { chord, at } = placed[i]
-    if (at >= out.length) out = `${out} [${chord}]`
-    else out = `${out.slice(0, at)}[${chord}]${out.slice(at)}`
-  }
-  // Кілька звислих акордів у кінці — у порядку, а не задом наперед
-  return out.replace(/((?: \[[^\]]+\])+)$/, (tail) =>
-    ' ' + [...tail.matchAll(/\[[^\]]+\]/g)].map((m) => m[0]).reverse().join(' '))
-}
-
-/**
- * Рядок акордів для показу «як в оригіналі» моноширинним шрифтом: кожен
- * акорд на колонці своєї букви. Щільні акорди, що не вміщаються, зсуваються
- * праворуч рівно настільки, щоб не налізти на попередній.
- */
-function toMonospaceLine(placed: Placed[]): string {
-  let out = ''
-  for (const { chord, at } of placed) {
-    const col = Math.max(at, out.length ? out.length + 1 : 0)
-    out = out.padEnd(col, ' ') + chord
-  }
-  return out
-}
-
-/** Чи рядок — справжні слова пісні, а не заголовок чи порожнеча */
-function isLyric(line: string | undefined): line is string {
-  return line !== undefined && !isChordLine(line) && /\p{L}{2,}/u.test(line)
 }
 
 /**
@@ -203,7 +170,7 @@ export function alignHolychords(text: string): { raw: string; chordPro: string }
     }
     // Рядок самих акордів — вступ, програш: просто акорди підряд
     raw.push(line)
-    chordPro.push((line.match(/\S+/g) ?? []).map((t) => (isChordToken(t) ? `[${t}]` : t)).join(' '))
+    chordPro.push(chordsOnlyToChordPro(line))
   }
 
   return { raw: raw.join('\n'), chordPro: chordPro.join('\n') }

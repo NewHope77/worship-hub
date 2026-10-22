@@ -2,9 +2,12 @@
  * Розпізнавання пісні з фото або скріншота.
  *
  * Звичайний OCR повернув би суцільний текст і втратив відступи — а разом з
- * ними й прив'язку акордів до складів. Тому беремо не текст, а координати
- * кожного слова й відновлюємо колонки так само, як для PDF.
+ * ними й прив'язку акордів до складів. Тому беремо не текст, а координати:
+ * рамку кожного слова й кожної букви. Акорд стає над тією буквою, під якою
+ * на знімку опинився його лівий край (visualLayout.ts).
  */
+import metrics from './fontMetrics.json'
+import type { Glyph, PageRow } from './visualLayout'
 
 export interface OcrProgress {
   stage: string
@@ -17,6 +20,8 @@ interface Word {
   y: number
   w: number
   h: number
+  /** Рамки окремих букв — коли розпізнавач їх дав і їх стільки ж, скільки букв */
+  symbols?: { ch: string; x0: number; x1: number }[]
 }
 
 /**
@@ -65,25 +70,60 @@ interface RawWord {
   text: string
   bbox: { x0: number; y0: number; x1: number; y1: number }
   confidence?: number
+  symbols?: { text: string; bbox: { x0: number; x1: number } }[]
+}
+
+/**
+ * Розпізнавач з обмеженим набором символів (другий прохід, для акордів)
+ * часто зливає тісні акорди в одне «слово»: Ab/DbBbmG°/E. Проміжок між
+ * акордами при цьому видно в рамках окремих букв — по ньому й ділимо.
+ */
+function splitByGaps(word: Word): Word[] {
+  const syms = word.symbols
+  if (!syms || syms.length < 2) return [word]
+  const parts: Word[] = []
+  let start = 0
+  for (let k = 1; k <= syms.length; k++) {
+    const gap = k < syms.length ? syms[k].x0 - syms[k - 1].x1 : Infinity
+    if (gap > word.h * 0.3) {
+      const piece = syms.slice(start, k)
+      parts.push({
+        ...word,
+        text: piece.map((sym) => sym.ch).join(''),
+        x: piece[0].x0,
+        w: piece[piece.length - 1].x1 - piece[0].x0,
+        symbols: piece,
+      })
+      start = k
+    }
+  }
+  return parts
 }
 
 /** Слова лежать або в data.words, або в дереві блоків — залежно від збірки */
 function collectWords(
   data: { words?: RawWord[]; blocks?: unknown[] },
   minConfidence = 30,
+  splitChords = false,
 ): Word[] {
   const out: Word[] = []
   const take = (w: RawWord) => {
     const text = w.text?.trim()
     if (!text) return
     if ((w.confidence ?? 100) < minConfidence) return // явний шум
-    out.push({
+    const symbols = (w.symbols ?? [])
+      .filter((sym) => sym.text?.trim())
+      .map((sym) => ({ ch: sym.text.trim(), x0: sym.bbox.x0, x1: sym.bbox.x1 }))
+    const word: Word = {
       text,
       x: w.bbox.x0,
       y: w.bbox.y0,
       w: w.bbox.x1 - w.bbox.x0,
       h: w.bbox.y1 - w.bbox.y0,
-    })
+      // Букви годяться, лише коли складаються рівно в це слово
+      symbols: symbols.length && symbols.map((sym) => sym.ch).join('') === text ? symbols : undefined,
+    }
+    out.push(...(splitChords ? splitByGaps(word) : [word]))
   }
 
   if (data.words?.length) {
@@ -121,6 +161,59 @@ function wordsToLine(words: Word[], minX: number, charW: number): string {
   return out.replace(/\s+$/, '')
 }
 
+/** Ширини символів Arial у тисячних кегля — пропорції букв звичайного шрифту */
+const ARIAL = metrics.fonts.Arial.regular
+const CHAR_INDEX = new Map([...metrics.chars].map((ch, i) => [ch, i]))
+function proportion(ch: string): number {
+  const at = CHAR_INDEX.get(ch)
+  const w = at !== undefined ? ARIAL[at] : -1
+  return w > 0 ? w : ARIAL[CHAR_INDEX.get('о') ?? 0]
+}
+
+/**
+ * Символи рядка зі знімка — так, як їх бачить око.
+ *
+ * Рамку слова розпізнавач дає точно, а рамки окремих літер — лише
+ * приблизно: у «worship» рамка «r» починалась посеред «o». Тому всередині
+ * слова літери розставляємо за пропорціями звичайного шрифту, розтягнувши
+ * їх рівно на ширину слова.
+ *
+ * Над якою буквою акорд, людина вирішує за фарбою: акорд, що починається
+ * в проміжку між буквами (чи між словами), стоїть над наступною буквою —
+ * під ним саме вона. Тож кожна буква тут займає місце від початку своєї
+ * фарби до початку фарби наступної, а пробіл не займає нічого.
+ */
+function wordsToGlyphs(words: Word[], texts: string[], chordRow: boolean): Glyph[] {
+  // Кегль — за найвищим словом рядка: у слова без високих і низьких букв
+  // («люблю») рамка вдвічі нижча за кегль
+  const em = Math.max(...words.map((w) => w.h)) || 20
+  // Фарба букви закінчується трохи раніше за її місце в шрифті — на бічний
+  // відступ. Проміжок після неї вже належить наступній букві
+  const bearing = em * 0.055
+  const glyphs: Glyph[] = []
+  words.forEach((word, i) => {
+    // Пробіл нульової ширини: проміжок між словами дістається наступному слову
+    const prevEnd = i > 0 ? words[i - 1].x + words[i - 1].w : word.x
+    if (i > 0) glyphs.push({ ch: ' ', left: prevEnd, right: prevEnd })
+    const chars = [...texts[i]]
+    if (chordRow) {
+      // У рядку акордів важливий лише лівий край фарби кожного акорду
+      chars.forEach((ch, k) => glyphs.push({ ch, left: k ? word.x + word.w : word.x, right: word.x + word.w }))
+      return
+    }
+    const shares = chars.map(proportion)
+    const total = shares.reduce((a, b) => a + b, 0)
+    const starts: number[] = []
+    let acc = 0
+    shares.forEach((share, k) => {
+      starts.push(k === 0 ? Math.min(prevEnd, word.x) : word.x + (word.w * acc) / total - bearing)
+      acc += share
+    })
+    chars.forEach((ch, k) => glyphs.push({ ch, left: starts[k], right: k + 1 < chars.length ? starts[k + 1] : word.x + word.w }))
+  })
+  return glyphs
+}
+
 /** Чи цей набір слів схожий на рядок акордів, а не на рядок тексту */
 function looksLikeChordRow(texts: string[]): boolean {
   if (!texts.length) return false
@@ -129,8 +222,8 @@ function looksLikeChordRow(texts: string[]): boolean {
   return recognized > 0 && recognized >= Math.ceil(texts.length * 0.5)
 }
 
-function layoutWords(words: Word[], chordWords: Word[] = []): string {
-  if (!words.length) return ''
+function layoutWords(words: Word[], chordWords: Word[] = []): PageRow[] {
+  if (!words.length) return []
 
   const charW = median(
     words.filter((w) => w.text.length > 1).map((w) => w.w / w.text.length).filter((v) => v > 1),
@@ -153,9 +246,18 @@ function layoutWords(words: Word[], chordWords: Word[] = []): string {
   const gaps = rows.slice(1).map((r, i) => r.y - rows[i].y)
   const typicalGap = median(gaps) || lineH
 
-  const lines: string[] = []
+  const toRow = (rowWords: Word[]): PageRow => {
+    const sorted = [...rowWords].sort((a, b) => a.x - b.x)
+    const texts = fixChordRow(sorted.map((w) => w.text))
+    return {
+      line: wordsToLine(sorted, minX, charW),
+      glyphs: wordsToGlyphs(sorted, texts, looksLikeChordRow(texts)),
+    }
+  }
+
+  const lines: PageRow[] = []
   rows.forEach((row, i) => {
-    if (i > 0 && row.y - rows[i - 1].y > typicalGap * 1.6) lines.push('')
+    if (i > 0 && row.y - rows[i - 1].y > typicalGap * 1.6) lines.push({ line: '', glyphs: [] })
 
     const texts = [...row.words].sort((a, b) => a.x - b.x).map((w) => w.text)
     if (chordWords.length && looksLikeChordRow(texts)) {
@@ -164,13 +266,13 @@ function layoutWords(words: Word[], chordWords: Word[] = []): string {
       const half = lineH * 0.6
       const fromPass2 = chordWords.filter((w) => Math.abs(w.y + w.h / 2 - row.y) <= half)
       if (fromPass2.length) {
-        lines.push(wordsToLine(fromPass2, minX, charW))
+        lines.push(toRow(fromPass2))
         return
       }
     }
-    lines.push(wordsToLine(row.words, minX, charW))
+    lines.push(toRow(row.words))
   })
-  return lines.join('\n')
+  return lines
 }
 
 /** Дуже великі знімки уповільнюють розпізнавання без користі для якості */
@@ -194,7 +296,7 @@ async function downscale(file: File, maxSide = 2400): Promise<Blob | File> {
 export async function readImage(
   file: File,
   onProgress?: (p: OcrProgress) => void,
-): Promise<string> {
+): Promise<PageRow[]> {
   onProgress?.({ stage: 'Готую зображення', percent: 5 })
   const source = await downscale(file)
 
@@ -223,12 +325,13 @@ export async function readImage(
     try {
       await worker.reinitialize('eng')
       await worker.setParameters({
-        tessedit_char_whitelist: 'ABCDEFGH#bmajsuindg0123456789/°+',
+        // Пробіл обов'язково: без нього розпізнавач зливає тісні акорди в одне слово
+        tessedit_char_whitelist: 'ABCDEFGH#bmajsuindg0123456789/°+ ',
       })
       const pass2 = await worker.recognize(source, {}, { blocks: true })
       // Одиночні літери акордів завжди мають низьку впевненість — тут поріг
       // тільки нашкодив би, бо набір символів і так обмежений
-      chordWords = collectWords(pass2.data as never, 0)
+      chordWords = collectWords(pass2.data as never, 0, true)
     } catch {
       // якщо не вийшло — лишаємось із результатом першого проходу
     }

@@ -106,9 +106,10 @@ export default function SongEditor({ song, onDone }: Props) {
     setProgress(null)
     try {
       const imported = await readSongFile(file, setProgress)
-      // Колонки зі знімка неточні — лише там акорд притягуємо до межі слова
+      // PDF, Word і знімок самі кажуть, де що стоїть на сторінці, — тоді
+      // акорди вже розставлені над своїми буквами; простий текст — за колонками
       applySections(
-        splitIntoSections(imported.text, { snapToWords: imported.kind === 'image' }),
+        splitIntoSections(imported.chordPro ?? imported.text),
         imported.title, imported.text,
       )
       // Оригінал лишаємо: інколи треба глянути саме його, з нотами й позначками

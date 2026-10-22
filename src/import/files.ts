@@ -1,18 +1,27 @@
 /**
- * Імпорт пісень із файлів. Найважче — PDF: там немає «рядків із пробілами»,
- * кожен фрагмент тексту розставлений координатами. Щоб акорди залишились
- * рівно над своїми складами, колонки доводиться відновлювати з геометрії.
+ * Імпорт пісень із файлів. Акорд ставиться над тією буквою, над якою його
+ * видно на сторінці (докладно — у visualLayout.ts): у PDF координати кожного
+ * символу є у самому файлі, на знімку їх дає розпізнавання, у Word вони
+ * рахуються за ширинами шрифту документа. Лише в простому тексті шрифту
+ * немає — там акорд стає за номером символу, як у моноширинному чарті.
  */
 
-import { mergeSuffixLines } from '../chordpro/fromPlainText'
 import { readImage } from './image'
 import type { OcrProgress } from './image'
+import { readDocxRows } from './docxLayout'
+import { alignRows } from './visualLayout'
+import type { Glyph, PageRow } from './visualLayout'
 
 export type ImportKind = 'txt' | 'pdf' | 'docx' | 'image'
 
 export interface ImportedFile {
-  /** Готовий текст, який далі йде у splitIntoSections */
+  /** Текст «як в оригіналі»: акорди рядком над словами */
   text: string
+  /**
+   * Акорди, вже вбудовані в текст над своїми буквами, — коли файл дає знати,
+   * де що стоїть на сторінці. Тоді секції будуються саме з нього.
+   */
+  chordPro?: string
   /** Назва, вгадана з імені файлу */
   title: string
   kind: ImportKind
@@ -50,6 +59,12 @@ interface Frag {
   w: number
   /** Кегль шрифту — потрібен, щоб не міряти сторінку заголовками */
   size: number
+  /** Ширини символів шрифту цього фрагмента, у тисячних кегля */
+  widths: Map<string, number> | null
+  /** Піднятий суфікс акорду, приклеєний до рядка під ним */
+  glued?: boolean
+  /** Точні межі символів — коли їх знято з малювання сторінки */
+  glyphs?: Glyph[]
 }
 
 /**
@@ -129,7 +144,7 @@ function fragsToLine(frags: Frag[], minX: number, charW: number, bodySize = 0): 
   for (const f of [...frags].sort((a, b) => a.x - b.x)) {
     const col = Math.max(0, Math.round((f.x - minX) / charW))
     // Надрядковий суфікс — частина акорду, тому приклеюємо без пробілу
-    if (bodySize && isSuperscript(f, bodySize) && out && !/\s$/.test(out)) {
+    if (((bodySize && isSuperscript(f, bodySize)) || f.glued) && out && !/\s$/.test(out)) {
       out += f.str
       continue
     }
@@ -140,8 +155,54 @@ function fragsToLine(frags: Frag[], minX: number, charW: number, bodySize = 0): 
   return out.replace(/\s+$/, '')
 }
 
+/**
+ * Межі кожного символу фрагмента. Ширини беремо з самого шрифту PDF. Якщо
+ * фрагмент ширший за суму своїх символів, різниця майже завжди сидить на
+ * пробілах: так PDF розсуває акорди в рядку («Eb Db/F Eb/G» — одним
+ * шматком із відступами між акордами). Розтягнути весь шматок рівномірно
+ * означало б посунути кожен акорд на пів букви.
+ */
+function fragGlyphs(f: Frag): Glyph[] {
+  if (f.glyphs) return f.glyphs
+  const chars = [...f.str]
+  if (!chars.length) return []
+  const known = chars.map((ch) => f.widths?.get(ch))
+  const found = known.filter((w): w is number => w !== undefined && w > 0)
+  const fallback = found.length ? found.reduce((a, b) => a + b, 0) / found.length : 500
+  const own = known.map((w) => ((w !== undefined && w > 0 ? w : fallback) * f.size) / 1000)
+  const natural = own.reduce((a, b) => a + b, 0)
+  const spaces = chars.filter((ch) => ch === ' ').length
+  const extra = f.w - natural
+  // Розсув на пробілах — коли він помітний і є куди його покласти
+  const onSpaces = spaces > 0 && natural > 0 && Math.abs(extra) > natural * 0.02 && extra > 0
+  const scale = !onSpaces && natural > 0 ? f.w / natural : 1
+  const glyphs: Glyph[] = []
+  let x = f.x
+  chars.forEach((ch, i) => {
+    const w = own[i] * scale + (onSpaces && ch === ' ' ? extra / spaces : 0)
+    glyphs.push({ ch, left: x, right: x + w })
+    x += w
+  })
+  return glyphs
+}
+
+/** Символи рядка зліва направо; між рознесеними фрагментами — пробіл */
+function rowGlyphs(frags: Frag[], bodySize: number): Glyph[] {
+  const out: Glyph[] = []
+  for (const f of [...frags].sort((a, b) => a.x - b.x)) {
+    const glyphs = fragGlyphs(f)
+    if (!glyphs.length) continue
+    const last = out[out.length - 1]
+    if (last && glyphs[0].left - last.right > bodySize * 0.15 && last.ch.trim() && glyphs[0].ch.trim()) {
+      out.push({ ch: ' ', left: last.right, right: glyphs[0].left })
+    }
+    out.push(...glyphs)
+  }
+  return out
+}
+
 /** Один стовпець тексту: групуємо фрагменти в рядки за висотою */
-function columnToLines(frags: Frag[], bodySize: number): string[] {
+function columnToLines(frags: Frag[], bodySize: number): PageRow[] {
   if (frags.length === 0) return []
 
   // Шкалу міряємо по основному тексту, інакше заголовок спотворює колонки
@@ -185,39 +246,192 @@ function columnToLines(frags: Frag[], bodySize: number): string[] {
   }
   rows.sort((a, b) => b.y - a.y)
 
+  // Суфікси тим самим кеглем, лише підняті над рядком (Ab^sus4, G^o7), не
+  // впізнати за розміром — зате їх видно за тим, що весь рядок складається
+  // з суфіксів і висить впритул над рядком акордів. Приклеюємо до нього.
+  for (let i = rows.length - 2; i >= 0; i--) {
+    const row = rows[i]
+    const below = rows[i + 1]
+    const lift = row.y - below.y
+    const onlySuffixes = row.frags.every((f) => !f.str.trim() || CHORD_SUFFIX.test(f.str.trim()))
+    if (onlySuffixes && lift > 0 && lift < bodySize * 0.8) {
+      below.frags.push(...row.frags.map((f) => ({ ...f, glued: true })))
+      rows.splice(i, 1)
+    }
+  }
+
   const gaps = rows.slice(1).map((r, i) => rows[i].y - r.y).filter((g) => g > 0)
   const lineH = median(gaps) || bodySize * 1.2
 
-  const lines: string[] = []
+  const lines: PageRow[] = []
   rows.forEach((row, i) => {
-    if (i > 0 && rows[i - 1].y - row.y > lineH * 1.6) lines.push('')
-    lines.push(fragsToLine(row.frags, minX, charW, bodySize))
+    if (i > 0 && rows[i - 1].y - row.y > lineH * 1.6) lines.push({ line: '', glyphs: [] })
+    lines.push({ line: fragsToLine(row.frags, minX, charW, bodySize), glyphs: rowGlyphs(row.frags, bodySize) })
   })
   return lines
 }
 
-async function readPdf(file: File): Promise<{ text: string; pages: number; title: string }> {
+interface PdfFont {
+  loadedName?: string
+  widths?: Record<string, number>
+  toUnicode?: { _map?: (string | null | undefined)[]; firstChar?: number; lastChar?: number }
+  /** Код символу → символ у шрифті, яким його малює pdf.js */
+  toFontChar?: Record<string, number>
+}
+
+let measurer: CanvasRenderingContext2D | null | undefined
+
+/**
+ * Ширина символу, якої PDF не вказав: тоді вона береться з програми
+ * вбудованого шрифту. pdf.js підключає цей шрифт у браузері, тож міряємо
+ * прямо ним — у тисячних кегля, як і решта ширин.
+ */
+function measureGlyph(font: PdfFont, code: number): number | undefined {
+  const fontChar = font.toFontChar?.[code]
+  if (fontChar === undefined || !font.loadedName) return undefined
+  if (measurer === undefined) measurer = document.createElement('canvas').getContext('2d')
+  if (!measurer) return undefined
+  measurer.font = `1000px "${font.loadedName}"`
+  const width = measurer.measureText(String.fromCodePoint(fontChar)).width
+  return width > 0 ? width : undefined
+}
+
+/** Ширини символів шрифту PDF за юнікодом — так, як їх знає сам файл */
+function unicodeWidths(font: PdfFont | null): Map<string, number> | null {
+  if (!font?.widths) return null
+  const widths = font.widths
+  const out = new Map<string, number>()
+  const map = font.toUnicode?._map
+  if (map) {
+    map.forEach((uni, code) => {
+      if (!uni || [...uni].length !== 1 || out.has(uni)) return
+      const w = widths[code] ?? measureGlyph(font, code)
+      if (w !== undefined) out.set(uni, w)
+    })
+  } else {
+    // Тотожна таблиця: код символу і є юнікод
+    for (const [code, w] of Object.entries(widths)) out.set(String.fromCodePoint(Number(code)), w)
+  }
+  return out.size ? out : null
+}
+
+/**
+ * Найточніше джерело: саме малювання сторінки. pdf.js малює кожну букву
+ * окремим fillText — записуємо, де саме. Склеєний текст сторінки цього не
+ * дає: PraiseCharts пише рядок акордів одним шматком із нерівними
+ * відступами, і всередині шматка справжні позиції губляться.
+ * Повертає null, якщо шрифт малюється контурами, а не буквами.
+ */
+async function recordGlyphs(
+  page: { getViewport(p: { scale: number }): { width: number; height: number }; render(p: object): { promise: Promise<void> }; commonObjs: { has(id: string): boolean; get(id: string): unknown } },
+): Promise<Frag[] | null> {
+  const viewport = page.getViewport({ scale: 1 })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(viewport.width)
+  canvas.height = Math.ceil(viewport.height)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+
+  // Символ шрифту → юнікод, окремо для кожного шрифту сторінки
+  const decoders = new Map<string, Map<number, string>>()
+  const decoderOf = (name: string) => {
+    if (!decoders.has(name)) {
+      const map = new Map<number, string>()
+      let font: PdfFont | null = null
+      try { font = page.commonObjs.has(name) ? page.commonObjs.get(name) as PdfFont : null } catch { font = null }
+      const uni = font?.toUnicode?._map
+      for (const [code, fc] of Object.entries(font?.toFontChar ?? {})) {
+        const u = uni?.[Number(code)]
+        if (u && !map.has(fc)) map.set(fc, u)
+      }
+      decoders.set(name, map)
+    }
+    return decoders.get(name)!
+  }
+
+  interface Drawn { ch: string; x: number; y: number; w: number; size: number }
+  const drawn: Drawn[] = []
+  const fillText = ctx.fillText.bind(ctx)
+  ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+    const m = ctx.getTransform()
+    const at = m.transformPoint({ x, y })
+    const scale = Math.hypot(m.a, m.b)
+    const family = /px\s+"?([^",]+)/.exec(ctx.font)?.[1]?.trim() ?? ''
+    const code = text.codePointAt(0) ?? 0
+    const ch = decoderOf(family).get(code) ?? (code < 0xe000 || code > 0xf8ff ? text : '')
+    if (ch) {
+      drawn.push({
+        ch, x: at.x, y: -at.y,
+        w: ctx.measureText(text).width * scale,
+        size: (parseFloat(/([\d.]+)px/.exec(ctx.font)?.[1] ?? '16') || 16) * scale,
+      })
+    }
+    fillText(text, x, y, maxWidth)
+  }
+  // Друк — без requestAnimationFrame, тож малює й у фоновій вкладці
+  await page.render({ canvas, canvasContext: ctx, viewport, intent: 'print' }).promise
+  if (!drawn.length) return null
+
+  // Букви, що йдуть впритул на одній висоті й одним кеглем, — один фрагмент
+  const frags: Frag[] = []
+  let cur: Frag | null = null
+  for (const d of drawn) {
+    const last = cur?.glyphs?.[cur.glyphs.length - 1]
+    const joins = cur && last && Math.abs(cur.y - d.y) < d.size * 0.1 && Math.abs(cur.size - d.size) < 0.2 &&
+      d.x >= last.left - 0.5 && d.x - last.right < d.size * 0.15
+    if (!joins || !cur) {
+      cur = { x: d.x, y: d.y, str: '', w: 0, size: d.size, widths: null, glyphs: [] }
+      frags.push(cur)
+    }
+    cur.glyphs!.push({ ch: d.ch, left: d.x, right: d.x + d.w })
+    cur.str += d.ch
+    cur.w = d.x + d.w - cur.x
+  }
+  return frags
+}
+
+async function readPdf(file: File): Promise<{ text: string; chordPro: string; pages: number; title: string }> {
   const pdfjs = await import('pdfjs-dist')
   const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
   const data = await file.arrayBuffer()
-  const doc = await pdfjs.getDocument({ data }).promise
-  const pageTexts: string[] = []
+  // fontExtraProperties — щоб отримати ширини символів кожного шрифту
+  const doc = await pdfjs.getDocument({ data, fontExtraProperties: true }).promise
+  const pageRows: PageRow[][] = []
   let title = ''
 
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n)
     const content = await page.getTextContent()
+    // Шрифти сторінки потрапляють у commonObjs, коли розібрано її вміст
+    await page.getOperatorList()
+    const fontWidths = new Map<string, Map<string, number> | null>()
+    const widthsOf = (name: string) => {
+      if (!fontWidths.has(name)) {
+        let font: PdfFont | null = null
+        try { font = page.commonObjs.has(name) ? page.commonObjs.get(name) as PdfFont : null } catch { font = null }
+        fontWidths.set(name, unicodeWidths(font))
+      }
+      return fontWidths.get(name) ?? null
+    }
 
-    const frags: Frag[] = []
+    let frags: Frag[] = []
     for (const item of content.items) {
       if (!('str' in item) || !item.str) continue
       const tr = item.transform as number[]
       frags.push({
         x: tr[4], y: tr[5], str: item.str, w: item.width,
         size: Math.hypot(tr[0], tr[1]) || 10,
+        widths: widthsOf(item.fontName),
       })
+    }
+    // Точні позиції букв з малювання; текст сторінки — запасний шлях
+    try {
+      const drawn = await recordGlyphs(page as never)
+      if (drawn?.some((f) => f.str.trim())) frags = drawn
+    } catch {
+      // лишаємось на тексті сторінки
     }
     if (frags.length === 0) continue
 
@@ -240,65 +454,26 @@ async function readPdf(file: File): Promise<{ text: string; pages: number; title
 
     const columns = detectColumns(clean, bodySize)
     if (columns.length === 0) {
-      pageTexts.push(columnToLines(clean, bodySize).join('\n'))
+      pageRows.push(columnToLines(clean, bodySize))
     } else {
       // Кожну колонку читаємо цілком, зверху вниз, і лише потім переходимо далі
-      const blocks = columns.map((c) =>
-        columnToLines(
+      for (const c of columns) {
+        const rows = columnToLines(
           clean.filter((f) => {
             const center = f.x + f.w / 2
             return center >= c.min - 1 && center <= c.max + 1
           }),
           bodySize,
-        ).join('\n'),
-      )
-      pageTexts.push(blocks.filter((b) => b.trim()).join('\n\n'))
-    }
-  }
-
-  // Суфікси акордів приходять з PDF окремим рядком — повертаємо їх на місце
-  const text = mergeSuffixLines(pageTexts.join('\n\n'))
-  return { text, pages: doc.numPages, title }
-}
-
-/* ── DOCX ─────────────────────────────────────────────────────────── */
-
-/**
- * .docx — це zip, усередині якого word/document.xml. Розбираємо його напряму:
- * готові конвертери схлопують пробіли або склеюють параграфи, а для пісні
- * саме пробіли тримають акорд над потрібним складом (у Word вони збережені
- * завдяки xml:space="preserve").
- */
-async function readDocx(file: File): Promise<string> {
-  const { unzipSync } = await import('fflate')
-  const zip = unzipSync(new Uint8Array(await file.arrayBuffer()))
-  const entry = zip['word/document.xml']
-  if (!entry) throw new Error('Це не схоже на документ Word — усередині немає word/document.xml.')
-
-  const xml = new TextDecoder('utf-8').decode(entry)
-  const doc = new DOMParser().parseFromString(xml, 'application/xml')
-  if (doc.querySelector('parsererror')) throw new Error('Не вдалося прочитати вміст документа.')
-
-  const paragraphs = doc.getElementsByTagName('w:p')
-  const lines: string[] = []
-
-  for (let i = 0; i < paragraphs.length; i++) {
-    let line = ''
-    const walker = document.createTreeWalker(paragraphs[i], NodeFilter.SHOW_ELEMENT)
-    let node = walker.currentNode as Element | null
-    while (node) {
-      switch (node.nodeName) {
-        case 'w:t':   line += node.textContent ?? ''; break
-        case 'w:tab': line += '    '; break
-        case 'w:br':  line += '\n'; break
+        )
+        if (rows.some((r) => r.line.trim())) pageRows.push(rows)
       }
-      node = walker.nextNode() as Element | null
     }
-    // Параграф = рядок пісні; порожній параграф лишається порожнім рядком
-    lines.push(...line.split('\n'))
   }
 
-  return lines.join('\n')
+  // Колонки й сторінки розділяємо порожнім рядком
+  const rows = pageRows.flatMap((r, i) => (i ? [{ line: '', glyphs: [] }, ...r] : r))
+  const aligned = alignRows(rows)
+  return { text: aligned.raw, chordPro: aligned.chordPro, pages: doc.numPages, title }
 }
 
 /* ── Точка входу ──────────────────────────────────────────────────── */
@@ -311,31 +486,31 @@ export async function readSongFile(
   const title = titleFromFileName(file.name)
 
   if (IMAGE_EXT.includes(ext) || file.type.startsWith('image/')) {
-    const text = await readImage(file, onProgress)
+    const { raw: text, chordPro } = alignRows(await readImage(file, onProgress))
     if (!text.trim()) {
       throw new Error(
         'На знімку не вдалося прочитати текст. Спробуй зняти рівніше, ближче ' +
         'і при кращому світлі — або зроби скріншот замість фото.',
       )
     }
-    return { text: mergeSuffixLines(text), title, kind: 'image', pages: 1 }
+    return { text, chordPro, title, kind: 'image', pages: 1 }
   }
 
   if (ext === 'pdf') {
-    const { text, pages, title: pdfTitle } = await readPdf(file)
+    const { text, chordPro, pages, title: pdfTitle } = await readPdf(file)
     if (!text.trim()) {
       throw new Error(
         'У цьому PDF немає текстового шару — схоже, це скан або фото сторінки. ' +
         'Такий файл доведеться набрати вручну.',
       )
     }
-    return { text, title: pdfTitle || title, kind: 'pdf', pages }
+    return { text, chordPro, title: pdfTitle || title, kind: 'pdf', pages }
   }
 
   if (ext === 'docx') {
-    const text = await readDocx(file)
+    const { raw: text, chordPro } = alignRows(await readDocxRows(file))
     if (!text.trim()) throw new Error('Документ порожній або не містить тексту.')
-    return { text, title, kind: 'docx', pages: 1 }
+    return { text, chordPro, title, kind: 'docx', pages: 1 }
   }
 
   if (TEXT_EXT.includes(ext) || file.type.startsWith('text/')) {
