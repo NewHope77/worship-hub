@@ -115,17 +115,23 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
           if (t.chord) chordNo += 1
           const no = t.chord ? chordNo : -1
           const parts = t.text.split(/(\s+)/).filter((part) => part !== '')
-          // Акорд без тексту під ним — звисає в кінці або стоїть над пробілом
-          if (parts.length === 0 || (t.chord && /^\s/.test(parts[0]))) {
+          // Акорд без тексту під ним — звисає в кінці рядка
+          if (parts.length === 0) {
             atoms.push({ space: false, text: '', chord: t.chord, chordNo: no, pos: offset })
           }
+          /*
+           * Акорд над пробілом між словами належить наступному слову: на
+           * holychords він починається в проміжку й лягає саме на це слово,
+           * а зсув на ширину пробілу оком не помітний. Над самим пробілом
+           * колонка акорду розсувала б слова широкою діркою («всю      благодать»).
+           * Довга пауза з кількох пробілів — навмисна, там акорд і лишається.
+           */
+          const carrier = t.chord && parts.length > 1 && /^\s{1,2}$/.test(parts[0]) ? 1 : 0
           parts.forEach((part, k) => {
-            const space = /^\s+$/.test(part)
-            const first = k === 0 && !space
             atoms.push({
-              space, text: part,
-              chord: first ? t.chord : null,
-              chordNo: first ? no : -1,
+              space: /^\s+$/.test(part), text: part,
+              chord: k === carrier ? t.chord : null,
+              chordNo: k === carrier ? no : -1,
               pos: offset,
             })
             offset += part.length
@@ -152,7 +158,13 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
               <span className={`chord${editing ? ' editable-chord' : ''}`} onClick={pickAt(a)}>
                 {transposeChord(a.chord, transpose, targetKey)}
               </span>
-              <span onClick={pickAt(a)} className={editing ? 'editable-text' : undefined}>{a.text}</span>
+              {/*
+                * Під звислим акордом тексту немає, і без заповнювача колонка
+                * була б заввишки з сам акорд: вирівнювання по низу опускало б
+                * його на рівень слів, і він прилипав до сусіднього слова
+                * («всюG/H»). Пробіл нульової ширини тримає висоту рядка тексту.
+                */}
+              <span onClick={pickAt(a)} className={editing ? 'editable-text' : undefined}>{a.text || '​'}</span>
             </span>
           )
         }
@@ -172,6 +184,7 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
         for (const a of atoms) {
           if (!a.space) { word.push(a); continue }
           flush()
+          if (showChords && a.chord) { out.push(piece(a, `s${out.length}`)); continue }
           out.push(
             <span key={`s${out.length}`} onClick={pickAt(a)}
               className={`chord-space${editing ? ' editable-text' : ''}`}>
