@@ -101,6 +101,18 @@ export function insertChord(body: string, line: number, textPos: number, chord: 
   })
 }
 
+/**
+ * Переносить акорд на будь-яку позицію рядка — туди, куди його перетягнули
+ * пальцем. Позиція рахується в символах тексту, без міток акордів.
+ */
+export function moveChordTo(body: string, ref: ChordRef, textPos: number): string {
+  const lines = body.split('\n')
+  const c = chordsOf(lines[ref.line] ?? '')[ref.index]
+  if (!c) return body
+  const without = removeChord(body, ref)
+  return insertChord(without, ref.line, Math.max(0, textPos), c.text)
+}
+
 /** Скільки акордів у рядку — щоб знати межі для навігації */
 export function chordCount(line: string): number {
   return chordsOf(line).length

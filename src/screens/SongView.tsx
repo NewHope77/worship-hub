@@ -9,7 +9,7 @@ import SongBody from '../components/SongBody'
 import type { ChordSpot } from '../components/SongBody'
 import ChordPicker from '../components/ChordPicker'
 import ActionSheet from '../components/ActionSheet'
-import { moveChord, replaceChord, removeChord, insertChord } from '../chordpro/editChords'
+import { moveChord, moveChordTo, replaceChord, removeChord, insertChord } from '../chordpro/editChords'
 import RawSong from '../components/RawSong'
 import SongFile from '../components/SongFile'
 import { transposeRaw, sectionsToRaw } from '../chordpro/rawText'
@@ -690,7 +690,7 @@ export default function SongView({
       {editing && (
         <div className="no-print flex items-center gap-2 px-4 py-2.5 bg-[var(--accent)]/12 border-b border-[var(--line)]">
           <span className="text-xs text-[var(--text-muted)] flex-1">
-            Тисни на акорд, щоб посунути чи змінити; на слово — щоб додати.
+            Затисни акорд і тягни, куди треба; тисни — щоб змінити; на слово — щоб додати.
             <b className="text-[var(--text)]"> Правку побачать усі учасники.</b>
           </span>
           <Button variant="chip" onClick={() => setEditing(false)}>Готово</Button>
@@ -738,6 +738,8 @@ export default function SongView({
               columns={prefs.columns}
               editing={editing}
               onPickChord={setSpot}
+              onMoveChord={(m) => editSection(m.sectionId,
+                (b) => moveChordTo(b, { line: m.line, index: m.index }, m.to))}
             />
           </div>
         )}
@@ -800,7 +802,7 @@ export default function SongView({
         <ActionSheet
           title={spot.index >= 0 ? `Акорд ${spot.chord}` : 'Додати акорд'}
           subtitle={spot.index >= 0
-            ? 'Посунь на склад ліворуч чи праворуч, або зміни його'
+            ? 'Посунь на склад ліворуч чи праворуч, або зміни його. Ще можна затиснути акорд і перетягнути'
             : 'Акорд стане над цим складом'}
           onClose={() => setSpot(null)}
           actions={spot.index >= 0 ? [

@@ -4,6 +4,8 @@ import type { Section, ViewMode } from '../types'
 import { SECTION_KINDS } from '../types'
 import { parseBody, lineHasChords } from '../chordpro/parse'
 import { transposeChord } from '../chordpro/transpose'
+import { useChordDrag } from './useChordDrag'
+import type { ChordMove } from './useChordDrag'
 
 export interface ChordSpot {
   sectionId: string
@@ -39,6 +41,8 @@ interface Props {
   /** Увімкнено правку акордів — тоді по них можна тицяти */
   editing?: boolean
   onPickChord?(spot: ChordSpot): void
+  /** Акорд затиснули й перетягнули на іншу букву рядка */
+  onMoveChord?(move: ChordMove): void
 }
 
 function SectionHeading({ section, repeat }: { section: Section; repeat: number | null }) {
@@ -147,7 +151,8 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
           }
           return (
             <span key={key} className="chord-slot">
-              <span className={`chord${editing ? ' editable-chord' : ''}`} onClick={pickAt(a)}>
+              <span className={`chord${editing ? ' editable-chord' : ''}`} onClick={pickAt(a)}
+                data-chord-no={editing ? a.chordNo : undefined} data-pos={editing ? a.pos : undefined}>
                 {transposeChord(a.chord, transpose, targetKey)}
               </span>
               {/*
@@ -193,7 +198,8 @@ function ChordedSection({ body, transpose, targetKey, showChords, chordsOnly, se
         flush()
 
         return (
-          <div key={i} className="whitespace-pre-wrap lyric-line">
+          <div key={i} className="whitespace-pre-wrap lyric-line"
+            data-section={editing ? sectionId : undefined} data-line={editing ? i : undefined}>
             {out}
           </div>
         )
@@ -283,9 +289,10 @@ function spreadChords(root: HTMLElement) {
 }
 
 export default function SongBody({
-  sections, arrangement, view, transpose, targetKey, fontSize, columns, editing, onPickChord,
+  sections, arrangement, view, transpose, targetKey, fontSize, columns, editing, onPickChord, onMoveChord,
 }: Props) {
   const root = useRef<HTMLDivElement>(null)
+  useChordDrag(root, editing ? onMoveChord : undefined)
 
   useLayoutEffect(() => {
     if (root.current) spreadChords(root.current)

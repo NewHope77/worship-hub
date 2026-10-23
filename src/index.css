@@ -223,6 +223,44 @@ body {
   outline-offset: 1px;
 }
 .editable-chord:active { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+/* Акорд затискають пальцем — без виділення тексту й системного меню */
+.editable-chord {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Перетягування акорду: сам акорд блідне, за пальцем іде його копія,
+   а буква, над якою він стане, підсвічується */
+.chord-dragging { opacity: 0.25; }
+.chord-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 0 0.15em;
+  margin-left: -0.15em;
+  border-radius: 4px;
+  color: var(--accent);
+  /* непрозорий фон: сусідні акорди не мають проступати крізь копію */
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35), 0 0 0 1.5px var(--accent);
+  white-space: nowrap;
+  will-change: transform;
+}
+.chord-drop {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 999;
+  pointer-events: none;
+  border-radius: 0 3px 3px 0;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  /* риска там, де стане лівий край акорду */
+  border-left: 2px solid var(--accent);
+  will-change: transform;
+}
 
 .editable-text { cursor: pointer; }
 .editable-text:active { background: var(--surface-hover); }
