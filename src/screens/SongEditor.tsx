@@ -10,7 +10,7 @@ import { keyOptions, isMinorKey } from '../chordpro/transpose'
 import { readSongFile } from '../import/files'
 import { saveSongFile, deleteSongFile } from '../storage/files'
 import { uploadSongFile, deleteAllSongFiles, MAX_CLOUD_FILE } from '../storage/cloudFiles'
-import { importFromLink } from '../import/holychords'
+import { fromHolychordsCopy, isHolychordsLink, looksCopiedFromHolychords } from '../import/holychords'
 import { SortableList, SortableRow, DragHandle } from '../components/Sortable'
 import { TopBar, BackButton, Button, Field, inputClass } from '../components/ui'
 
@@ -43,7 +43,7 @@ export default function SongEditor({ song, onDone }: Props) {
   const [dragOver, setDragOver] = useState(false)
   // Файл тримаємо до збереження: пісня ще може не мати остаточного id
   const [pendingFile, setPendingFile] = useState<File | null>(null)
-  const [link, setLink] = useState('')
+  const [fromHolychords, setFromHolychords] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const [tagInput, setTagInput] = useState(draft.tags.join(', '))
 
@@ -68,8 +68,20 @@ export default function SongEditor({ song, onDone }: Props) {
 
   const applyPaste = () => {
     setImportError('')
+    // Самого посилання вже мало: акорди сайт віддає лише людині на сторінці
+    if (isHolychordsLink(pasteText) && !pasteText.trim().includes('\n')) {
+      setImportError(t('import.hcLinkOnly'))
+      return
+    }
     try {
-      applySections(splitIntoSections(pasteText), undefined, pasteText)
+      if (fromHolychords || looksCopiedFromHolychords(pasteText)) {
+        // Розкладка під шрифт сайту: акорд стає над тією самою буквою, що там
+        const aligned = fromHolychordsCopy(pasteText)
+        applySections(splitIntoSections(aligned.chordPro), undefined, aligned.raw)
+      } else {
+        applySections(splitIntoSections(pasteText), undefined, pasteText)
+      }
+      setFromHolychords(false)
     } catch (e) {
       setImportError(e instanceof Error ? e.message : String(e))
     }
@@ -121,30 +133,6 @@ export default function SongEditor({ song, onDone }: Props) {
       // Розпізнавання зі знімка завжди варте вичитки
       setOcrWarning(imported.kind === 'image')
       setBigFile(file.size > MAX_CLOUD_FILE)
-    } catch (e) {
-      setImportError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setImporting(false)
-      setProgress(null)
-    }
-  }
-
-  const handleLink = async () => {
-    setImportError('')
-    setImporting(true)
-    setProgress({ stage: t('import.linkLoading'), percent: 40 })
-    try {
-      const found = await importFromLink(link)
-      // Секції — з уже розставлених акордів: так кожен стоїть над своєю
-      // буквою, як на сайті; текст «як в оригіналі» — окремо
-      applySections(splitIntoSections(found.chordPro), found.title, found.text)
-      setDraft((d) => ({
-        ...d,
-        title: d.title.trim() || found.title,
-        author: d.author.trim() || found.author,
-        originalKey: found.originalKey,
-      }))
-      setLink('')
     } catch (e) {
       setImportError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -278,38 +266,29 @@ export default function SongEditor({ song, onDone }: Props) {
 
             <div className="flex items-center gap-3">
               <span className="flex-1 h-px bg-[var(--surface-hover)]" />
-              <span className="text-[11px] text-[var(--text-faint)] uppercase tracking-wider">{t('import.link')}</span>
-              <span className="flex-1 h-px bg-[var(--surface-hover)]" />
-            </div>
-
-            <div className="space-y-2">
-              <input
-                className={inputClass}
-                value={link}
-                onChange={(e) => setLink(e.target.value)}
-                placeholder="https://holychords.pro/2332"
-                autoCapitalize="off"
-                autoCorrect="off"
-                inputMode="url"
-              />
-              <Button variant="primary" className="w-full"
-                onClick={handleLink} disabled={!link.trim() || importing}>
-                {t('import.linkGo')}
-              </Button>
-              <p className="text-[11px] text-[var(--text-faint)] leading-relaxed">
-                {t('import.linkHint')}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <span className="flex-1 h-px bg-[var(--surface-hover)]" />
               <span className="text-[11px] text-[var(--text-faint)] uppercase tracking-wider">або текстом</span>
               <span className="flex-1 h-px bg-[var(--surface-hover)]" />
             </div>
 
             <textarea rows={8} className={inputClass + ' font-mono text-sm whitespace-pre'}
               placeholder={'1 куплет\nAm        F         C      G\nТекст пісні, акорди стоять над словами\n\nПрипев\n   F        C\nРядок приспіву'}
-              value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
+              value={pasteText}
+              onChange={(e) => {
+                setPasteText(e.target.value)
+                // Сайт сам підписує скопійоване своєю адресою — тоді вмикаємо режим сам
+                if (looksCopiedFromHolychords(e.target.value)) setFromHolychords(true)
+              }} />
+
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-2.5 text-sm cursor-pointer select-none min-h-[44px]">
+                <input type="checkbox" className="w-5 h-5 accent-amber-500"
+                  checked={fromHolychords} onChange={(e) => setFromHolychords(e.target.checked)} />
+                {t('import.hcCopied')}
+              </label>
+              <p className="text-[11px] text-[var(--text-faint)] leading-relaxed">
+                {t('import.linkHint')}
+              </p>
+            </div>
 
             <div className="flex gap-2">
               <Button variant="primary" onClick={applyPaste} disabled={!pasteText.trim()} className="flex-1">
