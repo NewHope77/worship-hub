@@ -10,7 +10,7 @@ import { keyOptions, isMinorKey } from '../chordpro/transpose'
 import { readSongFile } from '../import/files'
 import { saveSongFile, deleteSongFile } from '../storage/files'
 import { uploadSongFile, deleteAllSongFiles, MAX_CLOUD_FILE } from '../storage/cloudFiles'
-import { fromHolychordsCopy, isHolychordsLink, looksCopiedFromHolychords } from '../import/holychords'
+import { fromHolychordsCopy, isHolychordsLink, looksCopiedFromHolychords, splitHolychordsHeading } from '../import/holychords'
 import { SortableList, SortableRow, DragHandle } from '../components/Sortable'
 import { TopBar, BackButton, Button, Field, inputClass } from '../components/ui'
 
@@ -30,7 +30,7 @@ function emptySong(createdBy: string): Song {
 }
 
 export default function SongEditor({ song, onDone }: Props) {
-  const { upsertSong, deleteSong, meId, t } = useStore()
+  const { data, upsertSong, deleteSong, meId, t } = useStore()
   const [draft, setDraft] = useState<Song>(() => song ?? emptySong(meId ?? ''))
   const [pasteOpen, setPasteOpen] = useState(!song)
   const [pasteText, setPasteText] = useState('')
@@ -77,7 +77,12 @@ export default function SongEditor({ song, onDone }: Props) {
       if (fromHolychords || looksCopiedFromHolychords(pasteText)) {
         // Розкладка під шрифт сайту: акорд стає над тією самою буквою, що там
         const aligned = fromHolychordsCopy(pasteText)
-        applySections(splitIntoSections(aligned.chordPro), undefined, aligned.raw)
+        // Кнопка сайту кладе першим рядком назву й виконавця — як колись посилання
+        const head = aligned.heading
+          ? splitHolychordsHeading(aligned.heading, data.songs.map((x) => x.author))
+          : null
+        applySections(splitIntoSections(aligned.chordPro), head?.title, aligned.raw)
+        if (head?.artist) setDraft((d) => (d.author.trim() ? d : { ...d, author: head.artist }))
       } else {
         applySections(splitIntoSections(pasteText), undefined, pasteText)
       }
